@@ -9,6 +9,7 @@ OPENCODE_CLI="$HOME/.npm-global/bin/opencode"
 SUPABASE_ENV_FILE="${SUPABASE_ENV_FILE:-/etc/kilo-bridge/bridge.env}"
 SERVICE_JSON="$HOME/.config/opencode/service.json"
 MODEL_CONFIG="$HOME/.config/opencode/opencode.json"
+NATIVE_URL="${OPENCODE_URL:-http://127.0.0.1:49374}"
 APP="$HOME/.local/lib/opencode-bridge"
 CONFIG="$HOME/.config/opencode-bridge"
 DATA="$HOME/.local/share/opencode-bridge"
@@ -25,24 +26,28 @@ fi
 [[ -x "$NODE" && "$("$NODE" --version)" == v24.* ]] || { echo 'Node.js 24 not found'; exit 1; }
 [[ -x "$OPENCODE_CLI" && "$("$OPENCODE_CLI" --version)" == *2.0.32* ]] || { echo 'OpenCode CLI 2.0.32 not found'; exit 1; }
 [[ "$(git -C "$SOURCE" rev-parse HEAD)" == "$EXPECTED_COMMIT" ]] || { echo 'Source commit mismatch'; exit 1; }
-[[ -z "$(git -C "$SOURCE" status --porcelain)" ]] || { echo 'Source worktree is not clean'; exit 1; }
-for f in src/main.ts src/service.ts src/control-store.ts src/client.ts package.json deploy/user/run-native-server.sh deploy/user/opencode-native.service deploy/user/opencode-bridge.service deploy/user/native-workspace.opencode.json deploy/user/bridge-workspace.opencode.json; do
+[[ -z "$(git -C "$SOURCE" status --porcelain --ignored)" ]] || { echo 'Source worktree is not clean'; exit 1; }
+for f in src/main.ts src/service.ts src/control-store.ts src/client.ts package.json deploy/user/opencode-bridge.service deploy/user/bridge-workspace.opencode.json; do
   [[ -f "$SOURCE/$f" ]] || { echo "Missing release file: $f"; exit 1; }
 done
 [[ -r "$SUPABASE_ENV_FILE" && -r "$SERVICE_JSON" && -r "$MODEL_CONFIG" ]] || { echo 'Required existing credential/config source is not readable'; exit 1; }
-for p in "$APP" "$CONFIG" "$DATA" "$STATE" "$CACHE" "$UNIT_DIR/opencode-native.service" "$UNIT_DIR/opencode-bridge.service"; do
+[[ "$NATIVE_URL" =~ ^http://127\.0\.0\.1:([0-9]{1,5})$ ]] || { echo 'OPENCODE_URL must be an explicit loopback HTTP endpoint'; exit 1; }
+NATIVE_PORT="${BASH_REMATCH[1]}"
+(( NATIVE_PORT > 0 && NATIVE_PORT < 65536 )) || { echo 'Invalid native server port'; exit 1; }
+command -v ss >/dev/null 2>&1 || { echo 'ss is required for loopback listener verification'; exit 1; }
+ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Fx "127.0.0.1:$NATIVE_PORT" >/dev/null || {
+  echo "Existing OpenCode server is not listening on 127.0.0.1:$NATIVE_PORT"; exit 1;
+}
+for p in "$APP" "$CONFIG" "$DATA" "$STATE" "$CACHE" "$UNIT_DIR/opencode-bridge.service"; do
   [[ ! -e "$p" && ! -L "$p" ]] || { echo "Refusing to overwrite existing path: $p"; exit 1; }
 done
 [[ -S "$RUNTIME/bus" ]] || { echo 'User systemd bus is unavailable'; exit 1; }
-if ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq '(^|:)4097$'; then
-  echo 'Port 4097 is already in use'; exit 1
-fi
 
 committed=0
 cleanup() {
   rc=$?
   if [[ $rc -ne 0 && $committed -eq 0 ]]; then
-    rm -f -- "$UNIT_DIR/opencode-native.service" "$UNIT_DIR/opencode-bridge.service"
+    rm -f -- "$UNIT_DIR/opencode-bridge.service"
     rm -rf -- "$APP" "$CONFIG" "$DATA" "$STATE" "$CACHE"
     export XDG_RUNTIME_DIR="$RUNTIME"
     systemctl --user daemon-reload >/dev/null 2>&1 || true
@@ -50,23 +55,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-install -d -m 0700 "$APP" "$APP/src" "$APP/deploy/user" "$CONFIG/credentials" \
-  "$DATA/native/work" "$DATA/native/data" "$DATA/bridge/work" "$DATA/bridge-home" \
-  "$STATE/native" "$STATE/bridge" "$CACHE/native" "$CACHE/bridge"
+install -d -m 0700 "$APP" "$APP/src" "$CONFIG/credentials" \
+  "$DATA/bridge/work" "$DATA/bridge-home" \
+  "$STATE/bridge" "$CACHE/bridge"
 chmod 0700 "$APP" "$CONFIG" "$DATA" "$STATE" "$CACHE"
 
 cp -a "$SOURCE/src/." "$APP/src/"
 install -m 0644 "$SOURCE/package.json" "$APP/package.json"
-install -m 0644 "$SOURCE/deploy/user/opencode-native.service" "$APP/deploy/user/opencode-native.service"
-install -m 0644 "$SOURCE/deploy/user/opencode-bridge.service" "$APP/deploy/user/opencode-bridge.service"
-install -m 0755 "$SOURCE/deploy/user/run-native-server.sh" "$APP/deploy/user/run-native-server.sh"
-install -m 0644 "$SOURCE/deploy/user/native-workspace.opencode.json" "$DATA/native/work/opencode.json"
 install -m 0644 "$SOURCE/deploy/user/bridge-workspace.opencode.json" "$DATA/bridge/work/opencode.json"
 printf '%s\n' "$EXPECTED_COMMIT" > "$APP/DEPLOYED_COMMIT"
 chmod 0644 "$APP/DEPLOYED_COMMIT"
 
 # Parse dotenv data without sourcing or executing the existing Kilo environment file.
-# Secret values are written directly to mode-0600 files and are never printed.
+# Only the Supabase service-role key and OpenCode server password are copied.
 "$NODE" - "$SUPABASE_ENV_FILE" "$SERVICE_JSON" "$MODEL_CONFIG" "$CONFIG/credentials" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
@@ -96,8 +97,37 @@ const model = JSON.parse(fs.readFileSync(modelPath, 'utf8'));
 if (model.model !== 'opencode/hy4-flash-free') throw new Error('Approved free model is not configured');
 fs.writeFileSync(path.join(target, 'supabase-key'), key + '\n', { mode: 0o600, flag: 'wx' });
 fs.writeFileSync(path.join(target, 'opencode-password'), password + '\n', { mode: 0o600, flag: 'wx' });
-process.stdout.write('credential stored');
+process.stdout.write('credentials staged');
 NODE
+
+# Read-only production preflight. No prompt is submitted and no session is created.
+"$NODE" - "$NATIVE_URL" "$CONFIG/credentials/opencode-password" <<'NODE'
+const fs = require('node:fs');
+const base = new URL(process.argv[2]);
+const password = fs.readFileSync(process.argv[3], 'utf8').trim();
+if (base.protocol !== 'http:' || base.hostname !== '127.0.0.1' || !base.port || !password) throw new Error('Invalid native endpoint');
+const authorization = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
+async function get(path) {
+  const response = await fetch(new URL(path, base), {headers:{authorization,accept:'application/json'},signal:AbortSignal.timeout(5000),redirect:'error'});
+  if (!response.ok) throw new Error('Native API GET failed: ' + response.status);
+  const value = await response.json();
+  return value?.data ?? value;
+}
+function zero(value) {
+  if (typeof value === 'number') return value === 0;
+  return !!value && typeof value === 'object' && Object.values(value).length > 0 && Object.values(value).every(zero);
+}
+(async()=>{
+  const info = await get('/api/info');
+  if (info.version !== '2.0.32') throw new Error('Native server version mismatch');
+  const providers = await get('/api/provider');
+  if (!Array.isArray(providers) || !providers.some(p=>p.id==='opencode'&&p.activation!=='disabled')) throw new Error('OpenCode Console provider is not authenticated');
+  const model = await get('/api/model/default');
+  if (model.providerID!=='opencode'||model.modelID!=='hy4-flash-free'||model.enabled!==true||model.status!=='active'||!zero(model.cost)) throw new Error('Approved free model is unavailable or not zero-cost');
+  process.stdout.write('Existing OpenCode server: v2.0.32; provider authenticated; approved zero-cost model active\n');
+})().catch(error=>{console.error('Native API preflight failed: '+(error instanceof Error?error.message:'unknown'));process.exitCode=1;});
+NODE
+
 REALTIME_KIND="$("$NODE" - "$CONFIG/credentials/supabase-key" <<'NODE'
 const fs = require('node:fs');
 const key = fs.readFileSync(process.argv[2], 'utf8').trim();
@@ -108,23 +138,22 @@ SUPABASE_URL_VALUE='https://xnndeqrduxkdlwcdklbc.supabase.co'
 cat > "$CONFIG/bridge.env" <<EOF
 SUPABASE_URL=$SUPABASE_URL_VALUE
 BRIDGE_HOST_ID=silicon-valley-01
-OPENCODE_URL=http://127.0.0.1:4097
+OPENCODE_URL=$NATIVE_URL
 BRIDGE_AUTO_APPROVE=true
 BRIDGE_REALTIME=$REALTIME_KIND
 OPENCODE_DEPLOYMENT_VERIFIED=false
 EOF
 chmod 0600 "$CONFIG/bridge.env"
 
-install -m 0644 "$SOURCE/deploy/user/opencode-native.service" "$UNIT_DIR/opencode-native.service"
 install -m 0644 "$SOURCE/deploy/user/opencode-bridge.service" "$UNIT_DIR/opencode-bridge.service"
-
 export XDG_RUNTIME_DIR="$RUNTIME"
 systemctl --user daemon-reload
-systemd-analyze --user verify "$UNIT_DIR/opencode-native.service" "$UNIT_DIR/opencode-bridge.service"
+systemd-analyze --user verify "$UNIT_DIR/opencode-bridge.service"
 committed=1
 
 echo "Staged commit: $EXPECTED_COMMIT"
 echo "Application: $APP"
-echo "User units: $UNIT_DIR"
+echo "User unit: $UNIT_DIR/opencode-bridge.service"
+echo "Native API: $NATIVE_URL (existing authenticated service; no native service changed)"
 echo "Realtime: $REALTIME_KIND (false means 15-second polling fallback)"
 echo 'Deployment gate remains false. No service was enabled or started.'

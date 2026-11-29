@@ -1,4 +1,6 @@
 [Unit]
+# Experimental dedicated-server prototype; not installed by the default no-root deployment.
+# Its isolated XDG data requires a separately provisioned opencode provider credential.
 Description=OpenCode native API for OpenCode Bridge
 StartLimitIntervalSec=60
 StartLimitBurst=3

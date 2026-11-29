@@ -43,3 +43,4 @@ jobs:
         env:
           PGPASSWORD: ci-disposable-only
       - run: bash -n deploy/install.sh
+      - run: bash -n deploy/user/install-user.sh

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Experimental dedicated-server prototype only; not installed by the default no-root deployment.
+# Do not run until a separate opencode provider credential is provisioned.
 set -euo pipefail
 : "${CREDENTIALS_DIRECTORY:?systemd LoadCredential is required}"
 : "${NODE:?NODE must point to Node.js 24}"

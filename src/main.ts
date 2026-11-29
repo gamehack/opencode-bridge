@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { OpenCodeClient } from './client.ts';
 import { service } from './service.ts';
+type LiveClient = Pick<OpenCodeClient,'health'|'checkDefaultModel'>;
 export function readConfig(env:NodeJS.ProcessEnv=process.env,read=(path:string)=>readFileSync(path,'utf8')){
  const need=(name:string)=>{const v=env[name];if(!v)throw new Error('Missing '+name);return v;};
  const flag=(name:string)=>{const v=need(name);if(v!=='true'&&v!=='false')throw new Error('Invalid '+name);return v==='true';};
@@ -13,13 +15,21 @@ export function readConfig(env:NodeJS.ProcessEnv=process.env,read=(path:string)=
  const serviceRoleKey=credential('supabase-key'),nativePassword=credential('opencode-password');
  const legacyJwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(serviceRoleKey),opaqueSecret=serviceRoleKey.startsWith('sb_secret_');
  if(!legacyJwt&&!opaqueSecret)throw new Error('Supabase key must be a legacy JWT or sb_secret API key');
- return {host,supabaseUrl,nativeUrl,serviceRoleKey,nativePassword,autoApprove,realtimeEnabled};
+ return {host,supabaseUrl,nativeUrl,nativePassword,serviceRoleKey,autoApprove,realtimeEnabled};
+}
+export async function checkLive(config:{nativeUrl:string;nativePassword:string},factory:(url:string,password:string)=>LiveClient=(url,password)=>new OpenCodeClient(url,password)):Promise<void>{
+ const client=factory(config.nativeUrl,config.nativePassword);
+ await client.health();
+ await client.checkDefaultModel();
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
   const config=readConfig();
   if(process.argv.includes('--check-config'))console.log('Configuration valid (no network requests)');
-  else{
+  else if(process.argv.includes('--check-live')){
+   await checkLive(config);
+   console.log('Native OpenCode API, authenticated provider and approved zero-cost model verified (read-only)');
+  }else{
    if(process.env.OPENCODE_DEPLOYMENT_VERIFIED!=='true')throw new Error('Live acceptance gate not acknowledged');
    const stop=new AbortController();process.once('SIGTERM',()=>stop.abort());process.once('SIGINT',()=>stop.abort());
    await service(config,stop.signal);
