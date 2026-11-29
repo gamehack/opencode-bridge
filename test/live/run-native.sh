@@ -26,6 +26,7 @@ cat > "$root/work/opencode.json" <<'JSON'
   "providers": {
     "opencode": {
       "name": "OpenCode deterministic CI provider",
+      "activation": "enabled",
       "env": ["OPENCODE_API_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
