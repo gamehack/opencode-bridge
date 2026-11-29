@@ -1,24 +1,19 @@
-# Production live acceptance
+# OpenCode Bridge live acceptance
 
-The owner has explicitly selected direct production deployment instead of further isolated-environment testing. ChatGPT owns all code and test interpretation; Claude Bridge is temporarily authorized for operational installation only. Kilo, Codex and the existing three Bridge services remain untouched.
+The GitHub-hosted native workflow starts a disposable OpenCode 2.0.32 server and a deterministic OpenAI-compatible provider bound to loopback. It verifies the actual V2 HTTP/session/message/permission/interrupt contract without external provider credentials or billable inference. The provider deliberately uses the same model identity (opencode/hy4-flash-free) and zero-cost metadata so the Bridge strict model guard remains active. This is a protocol/adapter integration test, not proof that an OpenCode Console account is authenticated or that the real Hy4 endpoint is reachable.
 
-## Verified before deployment
+The real Hy4 model requires the opencode provider to be authenticated in the server own data directory. A visible default model alone is insufficient. Before production dispatch, the Bridge must verify both:
+- /api/provider contains the active opencode provider;
+- /api/model/default is exactly opencode/hy4-flash-free, active, enabled and zero-cost.
 
-- Deployment source must be a clean checkout of the exact GitHub commit SHA supplied to the installer; record that SHA in the deployed marker and final report.
-- Production Supabase schema: six `coord.opencode_*` tables, 14 RPCs, RLS enabled; Realtime publication includes only the wake table.
-- PostgreSQL 17 CI passed, including concurrent claim and real logical-WAL publication checks.
-- Existing OpenCode 2.0.32 process exposes `opencode/hy4-flash-free`; the host has a historical successful zero-cost session using this model.
-- The GitHub-hosted native CI reached model discovery and session creation but timed out waiting for the first prompt. Its failure is not treated as proof of a model outage or proof of native API acceptance.
+Do not inject a production API key into GitHub Actions. The production smoke check must use the already authenticated server on the silicon-valley host or a separately provisioned credential approved by the owner.
 
-## Production acceptance sequence
+## Production deployment constraints
 
-1. Stage the user-level systemd units and the two project-level permission configs from the exact GitHub commit. Both workspaces use catch-all `ask` rules; the audited auto-approval engine automatically approves only known ordinary actions bound to the active task, and leaves unknown actions pending. Do not touch `/opt/opencode-bridge`, the existing OpenCode process on 49374, or the existing three Bridge services.
-2. Start the new OpenCode native server on `127.0.0.1:4097`, using the existing approved model config but a separate XDG data/state/cache tree.
-3. Verify `/api/info`, the exact default model and zero-cost tiers, then send one harmless no-tool prompt and verify the completed assistant response.
-4. Only after step 3 succeeds, set `OPENCODE_DEPLOYMENT_VERIFIED=true` and start the Bridge worker. It uses Supabase credentials through systemd `LoadCredential`.
-5. Verify a harmless no-tool task through the actual Supabase queue, then a harmless `echo` tool permission round-trip, durable approval audit, and active `sleep 30` interrupt/cancellation.
-6. Confirm the worker is healthy, no paid model was selected, no public port is exposed, and the original services remain unchanged.
+ChatGPT owns code, tests and result interpretation. Operations agents may only perform explicitly delegated host operations. Do not alter existing Kilo, Codex, Claude or OpenCode services, or the legacy /opt/opencode-bridge directory.
 
-The Supabase REST and Realtime clients support legacy JWT service-role keys and new opaque `sb_secret_*` keys: opaque keys are sent through `apikey` only, and Realtime omits the JWT `access_token` field for them. The user-level systemd path runs as `ubuntu`; it cannot use mount-namespace directives such as `ProtectSystem`, `ProtectHome` or `PrivateTmp`. It uses `NoNewPrivileges`, `UMask=0077`, restricted address families, separate XDG paths and systemd credentials. This is a documented reduction in OS-level isolation compared with the root-installed dedicated service account.
+The no-root deployment path currently stages a dedicated server on 127.0.0.1:4097, but its isolated XDG data directory does not inherit the existing OpenCode provider authentication. It must not be started until a dedicated opencode provider credential is provisioned safely, or the deployment is explicitly redesigned to use the already authenticated server at 127.0.0.1:49374. Never copy the whole OpenCode auth database or any unrelated provider credentials.
 
-Do not claim production acceptance until all steps above have real evidence. Do not set the deployment gate if the native smoke check fails.
+The Bridge worker does not listen on a port; it connects to the native API via OPENCODE_URL. The deployment gate stays false until a real no-tool prompt on the approved Hy4 model succeeds. Then test the Supabase queue, harmless echo approval, durable audit and active-task interrupt.
+
+No production prompt, tool call, service start, credential read or database migration is performed by the CI workflow.

@@ -8,7 +8,6 @@ import { Approvals } from '../../src/approval.ts';
 import type { ApprovalStore } from '../../src/approval.ts';
 import type { Task } from '../../src/state.ts';
 
-// Only disposable, explicitly provisioned fixtures. No raw model or permission payloads in logs.
 const directory=realpathSync(process.env.LIVE_WORKSPACE ?? '/nonexistent');
 assert.equal(readFileSync(directory+'/.bridge-live-fixture','utf8').trim(),'disposable-opencode-bridge');
 assert.notEqual(process.getuid?.(),0,'Do not run this fixture as root');
@@ -26,12 +25,37 @@ const store:ApprovalStore={
 const approvals=new Approvals(adapter,store,true);
 const pass=(label:string)=>console.log('PASS: '+label);
 let stage='health';
+async function safeGet(path:string):Promise<{status:number;value:any}>{
+ try{
+  const response=await fetch(new URL(path,url),{redirect:'error',signal:AbortSignal.timeout(5000),headers:{authorization:'Basic '+Buffer.from('opencode:'+password).toString('base64'),accept:'application/json'}});
+  let value:any=null;try{value=await response.json();}catch{}
+  return {status:response.status,value};
+ }catch{return {status:0,value:null};}
+}
+async function diagnostics(t?:Task){
+ const provider=await safeGet('/api/provider?'+new URLSearchParams({'location[directory]':directory}));
+ const model=await safeGet('/api/model/default?'+new URLSearchParams({'location[directory]':directory}));
+ const session=t?'/api/session/'+t.session:'';
+ const [messages,inbox,permissions]=t?await Promise.all([
+  safeGet(session+'/message?order=desc&limit=100'),safeGet(session+'/inbox'),safeGet(session+'/permission')
+ ]):[{status:0,value:null},{status:0,value:null},{status:0,value:null}];
+ const rows=Array.isArray(messages.value?.data)?messages.value.data:[];
+ console.log('DIAG '+JSON.stringify({
+  providers:(provider.value?.data??[]).map((p:any)=>({id:p.id,activation:p.activation,package:p.package})),
+  providerStatus:provider.status,modelStatus:model.status,
+  model:model.value?.data?{providerID:model.value.data.providerID,modelID:model.value.data.modelID,status:model.value.data.status,enabled:model.value.data.enabled,costShape:Array.isArray(model.value.data.cost)?'tiers':typeof model.value.data.cost}:null,
+  messages:rows.map((m:any)=>({type:m.type,finish:m.finish,idleOutcome:m.outcome,errorType:m.error?.type,errorStatus:m.error?.status,modelProvider:m.model?.providerID,modelID:m.model?.modelID??m.model?.id,toolStates:Array.isArray(m.content)?m.content.filter((p:any)=>p?.type==='tool').map((p:any)=>({name:p.name,status:p.state?.status})):[]})),
+  inboxCount:Array.isArray(inbox.value?.data)?inbox.value.data.length:null,
+  permissionCount:Array.isArray(permissions.value?.data)?permissions.value.data.length:null,
+  permissionActions:(permissions.value?.data??[]).map((p:any)=>({action:p.action,resourceCount:Array.isArray(p.resources)?p.resources.length:0,sourceType:p.source?.type}))
+ }));
+}
 async function waitFor(t:Task, mode:'text'|'permission'|'interrupt') {
- const deadline=Date.now()+90_000;
+ const deadline=Date.now()+30000;
  let asked=false, interrupted=false;
  while(Date.now()<deadline){
   const snap=await adapter.snapshot(t);
-  if(snap.evidence.outcome==='unknown'){await sleep(500);continue;}
+  if(snap.evidence.outcome==='unknown'){await sleep(250);continue;}
   if(snap.evidence.outcome!=='pending')return {evidence:snap.evidence,asked,interrupted};
   if(mode!=='text'){
    const pending=list(await client.permissions(t.session));
@@ -46,34 +70,18 @@ async function waitFor(t:Task, mode:'text'|'permission'|'interrupt') {
     interrupted=await adapter.interrupt(t);assert.equal(interrupted,true,'Native active interrupt not accepted');
    }
   }
-  await sleep(500);
+  await sleep(250);
  }
  throw new Error('Live timeout');
 }
 function task(session:string,text:string):Task{const id=randomUUID();return {id,host:'ci-live',worker:randomUUID(),session,message:'msg_'+id.replaceAll('-',''),directory,text,status:'running'};}
 try{
  await client.health();pass('native version');
- stage='model_readiness';
- // Model discovery may lag server readiness. Only retry safe GETs before any mutation.
- let ready=false;
- for(let attempt=0;attempt<15;attempt++){
-  try{await client.checkDefaultModel(directory);await client.checkDefaultModel();ready=true;break;}catch{await sleep(1000);}
- }
- if(!ready){
-  for(const path of ['/api/model/default','/api/model/default?'+new URLSearchParams({'location[directory]':directory}),'/api/model?'+new URLSearchParams({'location[directory]':directory}),'/api/plugin?'+new URLSearchParams({'location[directory]':directory})]){
-   try{
-    const r=await fetch(new URL(path,url),{redirect:'error',signal:AbortSignal.timeout(5000),headers:{authorization:'Basic '+Buffer.from('opencode:'+password).toString('base64'),accept:'application/json'}});
-    const v=await r.json(),d=v?.data??v;
-    const candidates=Array.isArray(d)?d:Array.isArray(d?.models)?d.models:[d];
-    console.log('DIAG '+path.split('?')[0]+' status='+r.status+' shape='+JSON.stringify({topKeys:Object.keys(v??{}),count:candidates.length,free:candidates.some(x=>x?.providerID==='opencode'&&(x?.modelID??x?.id)==='hy4-flash-free'),firstKeys:Object.keys(candidates[0]??{}),firstEnabled:candidates[0]?.enabled===true,firstActive:candidates[0]?.status==='active',costKeys:Object.keys(candidates[0]?.cost??{})}));
-   }catch{console.log('DIAG '+path.split('?')[0]+' unavailable');}
-  }
-  throw new Error('Approved model readiness failed');
- }
- pass('approved free model readiness');
+ stage='provider_readiness';
+ await client.checkDefaultModel(directory);await client.checkDefaultModel();pass('approved model and provider loaded');
  stage='create_session';const session=await adapter.create(directory);pass('session model and location');
  stage='first_prompt';active=task(session,'Reply with exactly QJAI_LIVE_OK. Do not use tools.');await adapter.submit(active);
- const first=await waitFor(active,'text');assert.equal(first.evidence.outcome,'succeeded');assert.match(first.evidence.finalMessage??'',/QJAI_LIVE_OK/);pass('real prompt and correlated completion');
+ const first=await waitFor(active,'text');assert.equal(first.evidence.outcome,'succeeded');assert.match(first.evidence.finalMessage??'',/QJAI_LIVE_OK/);pass('native prompt and correlated completion');
  stage='second_prompt';active=task(session,'Repeat the exact marker from my prior message. Do not use tools.');await adapter.submit(active);
  const second=await waitFor(active,'text');assert.equal(second.evidence.outcome,'succeeded');assert.match(second.evidence.finalMessage??'',/QJAI_LIVE_OK/);pass('multi-turn');
  stage='approval';audit.clear();active=task(session,'Use the shell tool to run exactly: echo QJAI_LIVE_TOOL . Then report the result. Do not use any other tool.');await adapter.submit(active);
@@ -81,5 +89,7 @@ try{
  stage='interrupt';audit.clear();active=task(session,'Use the shell tool to execute exactly: sleep 30 . Do not use any other tool.');await adapter.submit(active);
  const stop=await waitFor(active,'interrupt');assert.equal(stop.asked,true);assert.equal(stop.interrupted,true);assert.equal(stop.evidence.outcome,'cancelled');pass('active interrupt and verified cancellation');
 }catch(error){
- console.error('FAIL stage='+stage+(error instanceof ApiError?' HTTP '+error.status+' '+error.method+' '+error.path.replace(/(?:ses|msg|per)_[A-Za-z0-9_-]+/g,'[id]'):' '+(error instanceof Error?error.name:'unknown')));process.exitCode=1;
+ console.error('FAIL stage='+stage+(error instanceof ApiError?' HTTP '+error.status+' '+error.method+' '+error.path.replace(/(?:ses|msg|per)_[A-Za-z0-9_-]+/g,'[id]'):' '+(error instanceof Error?error.name:'unknown')));
+ await diagnostics(active).catch(()=>{});
+ process.exitCode=1;
 }

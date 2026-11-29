@@ -1,4 +1,4 @@
-name: Isolated native OpenCode
+name: Native OpenCode API contract
 on:
   pull_request:
   workflow_dispatch:
@@ -15,5 +15,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - run: node --test test/*.test.ts
       - run: bash -n test/live/run-native.sh
-      - run: bash test/live/run-native.sh
+      - name: Test OpenCode 2.0.32 against deterministic local provider
+        run: bash test/live/run-native.sh

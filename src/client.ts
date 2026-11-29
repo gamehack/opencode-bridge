@@ -16,7 +16,7 @@ export class ApiError extends Error {
   readonly method: string;
   readonly path: string;
   constructor(status: number, method: string, path: string) {
-    super(`${method} ${path.split('?')[0]}: HTTP ${status}`);
+    super(method + ' ' + path.split('?')[0] + ': HTTP ' + status);
     this.status = status; this.method = method; this.path = path.split('?')[0];
   }
 }
@@ -45,7 +45,15 @@ export class OpenCodeClient {
     if (info.version !== TARGET_VERSION) throw new Error('Unsupported OpenCode version');
     return info;
   }
+  async providers(directory?: string): Promise<Obj[]> {
+    const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
+    const response = obj(await this.call('/api/provider' + query));
+    if (!Array.isArray(response.data)) throw new Error('Invalid provider response');
+    return response.data.map(obj);
+  }
   async checkDefaultModel(directory?: string): Promise<Obj> {
+    const providers = await this.providers(directory);
+    if (!providers.some(p => p.id === 'opencode' && p.activation !== 'disabled')) throw new Error('Approved provider unavailable');
     const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
     const model = data(await this.call('/api/model/default' + query));
     const cost = model.cost;
@@ -64,7 +72,6 @@ export class OpenCodeClient {
   async getSession(sessionID: string): Promise<Obj> {
     return data(await this.call('/api/session/' + id(sessionID,'ses')));
   }
-  // Session selection shape must be verified against the installed release before dispatch.
   async prompt(sessionID: string, messageID: string, text: string): Promise<unknown> {
     id(messageID,'msg');
     if (!text.trim()) throw new Error('Empty prompt');
@@ -79,13 +86,12 @@ export class OpenCodeClient {
   }
   messages(sessionID: string, cursor?: string, signal?: AbortSignal): Promise<unknown> {
     const query = cursor === undefined ? new URLSearchParams({order:'desc',limit:'100'}) : new URLSearchParams({cursor});
-    if (cursor !== undefined && (!cursor || cursor.length > 8192)) throw new Error('Invalid message cursor');
+    if (cursor !== undefined && (!cursor || cursor.length > 8192)) throw new Error('Invalid pagination cursor');
     return this.call('/api/session/' + id(sessionID,'ses') + '/message?' + query, 'GET', undefined, signal);
   }
   inbox(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/inbox'); }
   permissions(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/permission'); }
   interrupt(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/interrupt','POST'); }
-  // Caller must validate current task ownership and persist approval intent before invoking.
   replyPermission(sessionID: string, requestID: string, decision: 'once'|'always'|'reject'): Promise<unknown> {
     if (!['once','always','reject'].includes(decision)) throw new Error('Invalid decision');
     return this.call('/api/session/' + id(sessionID,'ses') + '/permission/' + id(requestID,'per') + '/reply','POST',{decision});

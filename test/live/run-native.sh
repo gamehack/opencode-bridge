@@ -1,20 +1,68 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# CI only, clean unprivileged VM, no external credentials or existing OpenCode process.
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $EUID != 0 ]]
 root=$(mktemp -d); chmod 700 "$root"
-server_pid=
-cleanup(){ if [[ -n $server_pid ]]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; fi; rm -rf -- "$root"; }
+server_pid= mock_pid=
+cleanup(){
+ rc=$?
+ if [[ $rc -ne 0 ]]; then
+  echo '=== deterministic provider trace (no prompts or credentials) ==='
+  tail -n 40 "$root/mock.log" 2>/dev/null || true
+ fi
+ if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; fi
+ if [[ -n "$mock_pid" ]]; then kill "$mock_pid" 2>/dev/null || true; wait "$mock_pid" 2>/dev/null || true; fi
+ rm -rf -- "$root"
+ return "$rc"
+}
 trap cleanup EXIT
 mkdir -p "$root/home" "$root/data" "$root/config" "$root/cache" "$root/work" "$root/npm"
 printf '%s\n' disposable-opencode-bridge > "$root/work/.bridge-live-fixture"
-# deny every other tool and explicitly require a permission for the two benign commands.
 cat > "$root/work/opencode.json" <<'JSON'
-{"model":"opencode/hy4-flash-free","permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"shell","resource":"echo QJAI_LIVE_TOOL","effect":"ask"},{"action":"shell","resource":"sleep 30","effect":"ask"}]}
+{
+  "$schema": "https://opencode.ai/config.json",
+  "update": "disable",
+  "model": "opencode/hy4-flash-free",
+  "small_model": "opencode/hy4-flash-free",
+  "providers": {
+    "opencode": {
+      "name": "OpenCode deterministic CI provider",
+      "env": ["OPENCODE_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:18444/v1",
+        "timeout": 30000,
+        "headerTimeout": 5000,
+        "chunkTimeout": 5000
+      },
+      "models": {
+        "hy4-flash-free": {
+          "name": "Hy4 flash Free (deterministic CI stub)",
+          "modelID": "hy4-flash-free",
+          "cost": {"input": 0, "output": 0},
+          "limit": {"context": 32768, "output": 4096},
+          "capabilities": {"tools": true, "input": ["text"], "output": ["text"]}
+        }
+      }
+    }
+  },
+  "permissions": [
+    {"action": "*", "resource": "*", "effect": "deny"},
+    {"action": "shell", "resource": "echo QJAI_LIVE_TOOL", "effect": "ask"},
+    {"action": "shell", "resource": "sleep 30", "effect": "ask"}
+  ]
+}
 JSON
 umask 077
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" > "$root/password"
-clean=(env -i "PATH=$PATH" "HOME=$root/home" "XDG_DATA_HOME=$root/data" "XDG_CONFIG_HOME=$root/config" "XDG_CACHE_HOME=$root/cache")
+clean=(env -i "PATH=$PATH" "HOME=$root/home" "XDG_DATA_HOME=$root/data" "XDG_CONFIG_HOME=$root/config" "XDG_CACHE_HOME=$root/cache" "OPENCODE_API_KEY=test-stub-key")
+MOCK_PROVIDER_API_KEY=test-stub-key MOCK_PROVIDER_PORT=18444 node test/live/mock-provider.mjs > "$root/mock.log" 2>&1 & mock_pid=$!
+mock_ready=false
+for i in {1..30}; do
+ if node --input-type=module -e 'const r=await fetch("http://127.0.0.1:18444/health",{signal:AbortSignal.timeout(500)});if(!r.ok)process.exit(1)' >/dev/null 2>&1; then mock_ready=true; break; fi
+ kill -0 "$mock_pid" 2>/dev/null || break
+ sleep 1
+done
+[[ $mock_ready == true ]] || { echo 'FAIL: deterministic provider did not start'; exit 1; }
 "${clean[@]}" npm install --prefix "$root/npm" --no-audit --no-fund --save-exact @opencode/cli@2.0.32
 binary="$root/npm/node_modules/.bin/opencode"
 [[ $("${clean[@]}" "$binary" --version) == *2.0.32* ]]
@@ -26,5 +74,5 @@ for i in {1..60}; do
  kill -0 "$server_pid" 2>/dev/null || break
  sleep 1
 done
-[[ $ready == true ]] || { echo 'FAIL: isolated native server not ready'; exit 1; }
-LIVE_WORKSPACE="$root/work" LIVE_URL="http://127.0.0.1:$port" LIVE_PASSWORD_FILE="$root/password" node test/live/native.ts
+[[ $ready == true ]] || { echo 'FAIL: isolated native server not ready'; tail -n 30 "$root/server.log"; exit 1; }
+LIVE_PROVIDER_MODE=stub LIVE_WORKSPACE="$root/work" LIVE_URL="http://127.0.0.1:$port" LIVE_PASSWORD_FILE="$root/password" node test/live/native.ts

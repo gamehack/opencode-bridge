@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OpenCodeClient, ApiError } from '../src/client.ts';
 const free = {providerID:'opencode',modelID:'hy4-flash-free',enabled:true,status:'active',cost:{input:0,output:0}};
+const provider = {id:'opencode',activation:'enabled',package:'@opencode/ai/providers/openai-compatible'};
 function fixture(overrides: Record<string, unknown> = {}) {
   const calls: {path:string,method:string,body:unknown,auth:unknown}[] = [];
-  const responses: Record<string, unknown> = {'/api/info':{version:'2.0.32'},'/api/model/default':free,'/api/session':{data:{id:'ses_test',location:{directory:'/tmp/test'}}},'/api/session/ses_test/model':{},'/api/session/ses_test':{data:{id:'ses_test',location:{directory:'/tmp/test'},model:{providerID:'opencode',modelID:'hy4-flash-free'}}},'/api/session/ses_test/prompt':{data:{id:'msg_test'}},...overrides};
+  const responses: Record<string, unknown> = {'/api/info':{version:'2.0.32'},'/api/provider':{data:[provider]},'/api/model/default':free,'/api/session':{data:{id:'ses_test',location:{directory:'/tmp/test'}}},'/api/session/ses_test/model':{},'/api/session/ses_test':{data:{id:'ses_test',location:{directory:'/tmp/test'},model:{providerID:'opencode',modelID:'hy4-flash-free'}}},'/api/session/ses_test/prompt':{data:{id:'msg_test'}},...overrides};
   const mock: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     calls.push({path,method:init?.method ?? 'GET',body:init?.body ? JSON.parse(String(init.body)):null,auth:(init?.headers as Record<string,string>).authorization});
@@ -16,8 +17,12 @@ function fixture(overrides: Record<string, unknown> = {}) {
 test('rejects non-loopback and URL credentials',()=>{
   for (const url of ['https://127.0.0.1:4097','http://localhost:4097','http://example.com:4097','http://user@127.0.0.1:4097','http://127.0.0.1:4097/path']) assert.throws(()=>new OpenCodeClient(url,'x'));
 });
-test('checks version and zero-cost model', async()=>{
-  const {client,calls}=fixture(); await client.health(); await client.checkDefaultModel(); assert.equal(calls[0].auth,'Basic '+Buffer.from('opencode:test-only').toString('base64'));
+test('checks version, authenticated provider availability and zero-cost model', async()=>{
+  const {client,calls}=fixture(); await client.health(); await client.checkDefaultModel(); assert.equal(calls[0].auth,'Basic '+Buffer.from('opencode:test-only').toString('base64')); assert.ok(calls.some(c=>c.path==='/api/provider'));
+});
+test('rejects missing or disabled provider before accepting a visible model',async()=>{
+  await assert.rejects(fixture({'/api/provider':{data:[]}}).client.checkDefaultModel(),/provider unavailable/);
+  await assert.rejects(fixture({'/api/provider':{data:[{...provider,activation:'disabled'}]}}).client.checkDefaultModel(),/provider unavailable/);
 });
 test('rejects unsupported version',async()=>{await assert.rejects(fixture({'/api/info':{version:'1.0'}}).client.health(),/Unsupported/);});
 test('rejects paid or inactive model',async()=>{
@@ -27,7 +32,7 @@ test('session directory must match',async()=>{
   assert.equal((await fixture().client.createSession('/tmp/test')).id,'ses_test');
   await assert.rejects(fixture().client.createSession('/tmp/other'),/directory mismatch/);
 });
-test('queues prompt exactly once only with verified model',async()=>{
+test('queues prompt exactly once only with verified model and provider',async()=>{
   const {client,calls}=fixture(); await client.prompt('ses_test','msg_test','hello');
   assert.deepEqual(calls.filter(c=>c.method==='POST').map(c=>c.body),[{id:'msg_test',text:'hello'}]);
 });
@@ -38,7 +43,6 @@ test('404 is surfaced, not retried or counted as approval',async()=>{
   const {client,calls}=fixture(); await assert.rejects(client.replyPermission('ses_test','per_test','always'),(e:unknown)=>e instanceof ApiError && e.status===404); assert.equal(calls.length,1);
 });
 test('invalid identifiers cannot inject routes',async()=>{await assert.rejects(async()=>fixture().client.messages('ses_x/../other'),/Invalid identifier/);});
-
 test('accepts V2 zero-cost tier array and rejects unknown or paid tiers',async()=>{
   await fixture({'/api/model/default':{data:{...free,cost:[{input:0,output:0,cache:{read:0,write:0}}]}}}).client.checkDefaultModel();
   for(const cost of [[],0,null,[{}],[{input:0,output:0},{input:0,output:1}],[{input:0,output:'0'}]]) await assert.rejects(fixture({'/api/model/default':{...free,cost}}).client.checkDefaultModel(),/unavailable/);
