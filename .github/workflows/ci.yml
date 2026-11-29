@@ -1,0 +1,46 @@
+name: Isolated integration
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: opencode_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: node --test test/*.test.ts
+      - name: Enable logical WAL in disposable PostgreSQL container
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec --user postgres "$CI_POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET wal_level = 'logical'"
+          docker restart "$CI_POSTGRES_CONTAINER"
+          for i in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres; then break; fi
+            sleep 1
+          done
+          test "$(docker exec --user postgres "$CI_POSTGRES_CONTAINER" psql -XAt -d postgres -c 'show wal_level')" = logical
+      - run: bash test/db/run.sh
+        env:
+          PGPASSWORD: ci-disposable-only
+      - run: bash -n deploy/install.sh
+      - run: bash -n deploy/user/install-user.sh

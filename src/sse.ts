@@ -39,7 +39,17 @@ export function eventStream(base: string, password: string, request: typeof fetc
   return signal => request(new URL('/api/event', url), { signal, redirect: 'error', headers: { accept: 'text/event-stream', authorization: 'Basic ' + Buffer.from('opencode:' + password).toString('base64') } });
 }
 
-// No Last-Event-ID: v2 does not promise replay. Wake on connect, data and disconnect.
+// Only explicitly identified heartbeat frames are ignored. Unknown or malformed
+// event shapes still wake reconciliation; SSE never proves an outcome.
+export function isHeartbeat(frame:Frame):boolean {
+  if(frame.event==='server.heartbeat')return true;
+  try {
+    const data=JSON.parse(frame.data);
+    return data?.type==='server.heartbeat'||data?.payload?.type==='server.heartbeat';
+  }catch{return false;}
+}
+
+// No Last-Event-ID: v2 does not promise replay. Wake on connect, relevant data and disconnect.
 export async function watch(open: OpenStream, wake: () => void, signal: AbortSignal, options = { idleMs: 45000, minMs: 250, maxMs: 15000 }): Promise<void> {
   let backoff = options.minMs;
   while (!signal.aborted) {
@@ -57,7 +67,7 @@ export async function watch(open: OpenStream, wake: () => void, signal: AbortSig
         async function* chunks() {
           for (;;) { const next = await reader.read(); if (next.done) return; arm(); backoff = options.minMs; yield next.value; }
         }
-        for await (const _frame of frames(chunks())) wake();
+        for await (const frame of frames(chunks())) if(!isHeartbeat(frame))wake();
       } finally { controller.abort(); await reader.cancel().catch(() => {}); reader.releaseLock(); }
     } catch { /* Polling remains authoritative; do not log raw payloads or credentials. */ }
     finally { clearTimeout(timer!); controller.abort(); }

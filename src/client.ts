@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 export const DEFAULT_MODEL = 'opencode/hy4-flash-free';
 export const TARGET_VERSION = '2.0.32';
 type Obj = Record<string, unknown>;
@@ -11,29 +13,54 @@ function id(value: string, prefix: string): string {
   if (!new RegExp('^' + prefix + '_[A-Za-z0-9_-]+$').test(value)) throw new Error('Invalid identifier');
   return value;
 }
+function modelParts(value: string): {provider: string; model: string} {
+  const parts=value.split('/');
+  if(parts.length!==2||! /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(parts[0])||! /^[a-z0-9][a-z0-9._-]{0,119}$/i.test(parts[1])) throw new Error('Invalid model reference');
+  return {provider:parts[0],model:parts[1]};
+}
 export class ApiError extends Error {
   readonly status: number;
   readonly method: string;
   readonly path: string;
   constructor(status: number, method: string, path: string) {
-    super(`${method} ${path.split('?')[0]}: HTTP ${status}`);
+    super(method + ' ' + path.split('?')[0] + ': HTTP ' + status);
     this.status = status; this.method = method; this.path = path.split('?')[0];
+  }
+}
+export class ModelReadinessError extends Error {
+  readonly check: 'provider' | 'free_model';
+  constructor(check: ModelReadinessError['check']) {
+    super(check === 'provider' ? 'Approved provider unavailable' : 'Approved free model unavailable');
+    this.check = check;
+  }
+}
+export class SessionCreateError extends Error {
+  readonly stage: 'native_preflight' | 'native_create' | 'native_location' | 'native_model_bind' | 'native_readback';
+  constructor(stage: SessionCreateError['stage'], cause?: unknown) {
+    super(stage === 'native_location' ? 'Session directory mismatch; do not dispatch' : stage, {cause});
+    this.stage = stage;
   }
 }
 export class OpenCodeClient {
   private readonly base: URL;
   private readonly auth: string;
   private readonly request: Fetch;
-  constructor(base: string, password: string, request: Fetch = fetch) {
+  readonly modelRef: string;
+  private readonly providerID: string;
+  private readonly modelID: string;
+  private readonly allowTestProvider: boolean;
+  constructor(base: string, password: string, request: Fetch = fetch, modelRef = DEFAULT_MODEL, allowTestProvider = false) {
     this.request = request;
     this.base = new URL(base);
     if (this.base.protocol !== 'http:' || this.base.hostname !== '127.0.0.1' || !this.base.port || this.base.username || this.base.password || this.base.pathname !== '/' || this.base.search || this.base.hash) throw new Error('Only explicit loopback HTTP server allowed');
     if (!password) throw new Error('Server password required');
+    if(modelRef!==DEFAULT_MODEL&&!allowTestProvider)throw new Error('Non-production model reference disabled');
+    const parts=modelParts(modelRef);this.modelRef=modelRef;this.providerID=parts.provider;this.modelID=parts.model;this.allowTestProvider=allowTestProvider;
     this.auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
   }
-  private async call(path: string, method = 'GET', body?: Obj): Promise<unknown> {
+  private async call(path: string, method = 'GET', body?: Obj, signal?: AbortSignal): Promise<unknown> {
     const response = await this.request(new URL(path, this.base), {
-      method, redirect: 'error', signal: AbortSignal.timeout(15000),
+      method, redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
       headers: { authorization: this.auth, accept: 'application/json', ...(body ? {'content-type':'application/json'} : {}) },
       ...(body ? {body: JSON.stringify(body)} : {})
     });
@@ -45,26 +72,53 @@ export class OpenCodeClient {
     if (info.version !== TARGET_VERSION) throw new Error('Unsupported OpenCode version');
     return info;
   }
+  async providers(directory?: string): Promise<Obj[]> {
+    const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
+    const response = obj(await this.call('/api/provider' + query));
+    if (!Array.isArray(response.data)) throw new Error('Invalid provider response');
+    return response.data.map(obj);
+  }
   async checkDefaultModel(directory?: string): Promise<Obj> {
+    if (!this.allowTestProvider) {
+      // A cold location can return an empty provider list before OpenCode publishes
+      // provider readiness. Retry only the read, and fail closed on a disabled provider.
+      let provider = (await this.providers(directory)).find(p => p.id === this.providerID);
+      for (const delay of [250, 500, 1000]) {
+        if (provider) break;
+        await sleep(delay);
+        provider = (await this.providers(directory)).find(p => p.id === this.providerID);
+      }
+      if (!provider || provider.activation === 'disabled') throw new ModelReadinessError('provider');
+    }
     const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
     const model = data(await this.call('/api/model/default' + query));
-    const cost = obj(model.cost);
-    if (model.providerID !== 'opencode' || model.modelID !== 'hy4-flash-free' || model.enabled !== true || model.status !== 'active' || Object.keys(cost).length === 0 || !zeroCost(cost)) throw new Error('Approved free model unavailable');
+    const cost = model.cost;
+    if (model.providerID !== this.providerID || model.modelID !== this.modelID || model.enabled !== true || model.status !== 'active' || !cost || typeof cost !== 'object' || !zeroCost(cost)) throw new ModelReadinessError('free_model');
     return model;
   }
   async createSession(directory: string): Promise<Obj> {
     if (!directory.startsWith('/') || directory.includes('\0')) throw new Error('Absolute directory required');
-    await this.health(); await this.checkDefaultModel(directory);
-    const session = data(await this.call('/api/session?' + new URLSearchParams({'location[directory]':directory}), 'POST', {}));
-    id(String(session.id), 'ses');
-    if (obj(session.location).directory !== directory) throw new Error('Session directory mismatch; do not dispatch');
-    await this.call('/api/session/' + id(String(session.id),'ses') + '/model','POST',{model:{providerID:'opencode',id:'hy4-flash-free'}});
-    return this.getSession(String(session.id));
+    let stage: SessionCreateError['stage'] = 'native_preflight';
+    try {
+      await this.health();
+      await this.checkDefaultModel(directory);
+      stage = 'native_create';
+      // The V2 create route reads Location.PublicRef from the request body.
+      const session = data(await this.call('/api/session', 'POST', {location:{directory}}));
+      const sessionID = id(String(session.id), 'ses');
+      stage = 'native_location';
+      if (obj(session.location).directory !== directory) throw new Error('Unexpected native session location');
+      stage = 'native_model_bind';
+      await this.call('/api/session/' + sessionID + '/model','POST',{model:{providerID:this.providerID,id:this.modelID}});
+      stage = 'native_readback';
+      return await this.getSession(sessionID);
+    } catch (error) {
+      throw new SessionCreateError(stage, error);
+    }
   }
   async getSession(sessionID: string): Promise<Obj> {
     return data(await this.call('/api/session/' + id(sessionID,'ses')));
   }
-  // Session selection shape must be verified against the installed release before dispatch.
   async prompt(sessionID: string, messageID: string, text: string): Promise<unknown> {
     id(messageID,'msg');
     if (!text.trim()) throw new Error('Empty prompt');
@@ -74,14 +128,17 @@ export class OpenCodeClient {
     if (typeof location.directory !== 'string') throw new Error('Unverified session directory');
     await this.checkDefaultModel(location.directory);
     const model = obj(session.model);
-    if (model.providerID !== 'opencode' || (model.modelID ?? model.id) !== 'hy4-flash-free') throw new Error('Session model is not explicitly verified');
+    if (model.providerID !== this.providerID || (model.modelID ?? model.id) !== this.modelID) throw new Error('Session model is not explicitly verified');
     return this.call('/api/session/' + id(sessionID,'ses') + '/prompt','POST',{id:messageID,text});
   }
-  messages(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/message?order=desc&limit=100'); }
+  messages(sessionID: string, cursor?: string, signal?: AbortSignal): Promise<unknown> {
+    const query = cursor === undefined ? new URLSearchParams({order:'desc',limit:'100'}) : new URLSearchParams({cursor});
+    if (cursor !== undefined && (!cursor || cursor.length > 8192)) throw new Error('Invalid pagination cursor');
+    return this.call('/api/session/' + id(sessionID,'ses') + '/message?' + query, 'GET', undefined, signal);
+  }
   inbox(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/inbox'); }
   permissions(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/permission'); }
   interrupt(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/interrupt','POST'); }
-  // Caller must validate current task ownership and persist approval intent before invoking.
   replyPermission(sessionID: string, requestID: string, decision: 'once'|'always'|'reject'): Promise<unknown> {
     if (!['once','always','reject'].includes(decision)) throw new Error('Invalid decision');
     return this.call('/api/session/' + id(sessionID,'ses') + '/permission/' + id(requestID,'per') + '/reply','POST',{decision});

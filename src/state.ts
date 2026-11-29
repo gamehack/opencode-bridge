@@ -21,14 +21,18 @@ export class Worker {
   constructor(privateStore: Store, privateExecution: Execution) { this.store = privateStore; this.execution = privateExecution; }
   private readonly store: Store;
   private readonly execution: Execution;
-  async tick(): Promise<void> {
-    if (this.busy) return;
+  // True means work may still be active. False requires a successful empty
+  // authoritative active read and no claim; errors never certify idleness.
+  async tick(): Promise<boolean> {
+    if (this.busy) return true;
     this.busy = true;
     try {
       await this.store.reap();
-      for (const task of await this.store.active()) await this.reconcile(task);
+      const active = await this.store.active();
+      for (const task of active) await this.reconcile(task);
       const task = await this.store.claim();
       if (task) await this.dispatch(task);
+      return active.length > 0 || task !== null;
     } finally { this.busy = false; }
   }
   private async dispatch(task: Task): Promise<void> {

@@ -1,0 +1,36 @@
+\set ON_ERROR_STOP on
+create function pg_temp.ok(v boolean, label text) returns void language plpgsql as $$begin if v is distinct from true then raise exception 'FAIL: %',label; end if; raise notice 'PASS: %',label; end$$;
+select pg_temp.ok((select count(*)=6 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='coord' and c.relkind='r' and c.relrowsecurity),'all six tables have RLS');
+select pg_temp.ok(not has_function_privilege('anon','public.opencode_claim(text,uuid)','EXECUTE') and not has_function_privilege('authenticated','public.opencode_control_claim(text,uuid)','EXECUTE'),'anonymous RPC access denied');
+select pg_temp.ok(not has_table_privilege('anon','coord.opencode_wake','SELECT') and not has_table_privilege('authenticated','coord.opencode_commands','SELECT'),'private data access denied');
+select pg_temp.ok((select count(*)=1 and min(tablename)='opencode_wake' from pg_publication_tables where pubname='supabase_realtime'),'only wake metadata published');
+insert into coord.opencode_requests(id,idempotency_key,host,type,payload) values ('10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000011','sv','create_session','{"directory":"/tmp/test"}');
+set role service_role;
+select pg_temp.ok(public.opencode_control_claim('sv','20000000-0000-4000-8000-000000000001')->>'type'='create_session','claim session request');
+select pg_temp.ok(public.opencode_control_claim('sv','20000000-0000-4000-8000-000000000002') is null,'second worker cannot claim control');
+select pg_temp.ok(public.opencode_control_begin('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001'),'persist control intent');
+select pg_temp.ok(public.opencode_control_register('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','ses_test'),'register session atomically');
+reset role;
+insert into coord.opencode_requests(id,idempotency_key,host,type,payload) select '10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000012','sv','start_turn',jsonb_build_object('session',id,'text','echo test') from coord.opencode_sessions where native_session='ses_test';
+set role service_role;
+select pg_temp.ok(public.opencode_control_claim('sv','20000000-0000-4000-8000-000000000001')->>'type'='start_turn','claim start turn');
+select pg_temp.ok(public.opencode_control_begin('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'),'begin start turn');
+select pg_temp.ok(public.opencode_control_enqueue('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'),'atomic durable enqueue');
+select pg_temp.ok((select revision=3 from coord.opencode_wake where host='sv'),'request and task wakes');
+select pg_temp.ok(public.opencode_claim('other','20000000-0000-4000-8000-000000000001') is null,'host isolation');
+select pg_temp.ok(public.opencode_claim('sv','20000000-0000-4000-8000-000000000001')->>'status'='claimed','claim turn');
+select pg_temp.ok(not public.opencode_move('sv','20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','claimed','dispatching',null,null),'wrong worker cannot dispatch');
+select pg_temp.ok(public.opencode_move('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','claimed','dispatching',null,null),'dispatch intent');
+select pg_temp.ok(public.opencode_move('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','dispatching','running',null,null),'running transition');
+select pg_temp.ok(public.opencode_approval_begin('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','running','per_test',repeat('a',64),'shell','once','auto'),'approval intent');
+select pg_temp.ok(not public.opencode_approval_begin('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','running','per_test',repeat('a',64),'shell','once','auto'),'duplicate approval blocked');
+select pg_temp.ok(public.opencode_approval_guard('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','running','per_test',repeat('a',64)),'live approval guard');
+select pg_temp.ok(public.opencode_approval_finish('sv','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','running','per_test',repeat('a',64),'applied'),'approval audit result');
+update coord.opencode_commands set lease_until=clock_timestamp()-interval '1 second' where id='10000000-0000-4000-8000-000000000002';
+select pg_temp.ok(public.opencode_reap('sv','20000000-0000-4000-8000-000000000002')=1,'expired turn quarantined');
+select pg_temp.ok((select status='needs_reconciliation' from coord.opencode_commands where id='10000000-0000-4000-8000-000000000002'),'quarantine persisted');
+select pg_temp.ok(public.opencode_claim('sv','20000000-0000-4000-8000-000000000002') is null,'no replay');
+reset role;
+-- Concurrent claim test fixture; separate shell connections run against this queue.
+insert into coord.opencode_sessions(id,host,native_session,directory) values ('30000000-0000-4000-8000-000000000001','race','ses_race','/tmp/race');
+insert into coord.opencode_commands(idempotency_key,session_id,host,text) select gen_random_uuid(),'30000000-0000-4000-8000-000000000001','race','test' from generate_series(1,8);

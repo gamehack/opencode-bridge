@@ -1,0 +1,29 @@
+[Unit]
+# Experimental dedicated-server prototype; not installed by the default no-root deployment.
+# Its isolated XDG data requires a separately provisioned opencode provider credential.
+Description=OpenCode native API for OpenCode Bridge
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/opencode-bridge/native/work
+Environment=HOME=%h
+Environment=PATH=/opt/nodejs-v24.21.0/bin:%h/.npm-global/bin:/usr/bin:/bin
+Environment=XDG_CONFIG_HOME=%h/.config
+Environment=XDG_DATA_HOME=%h/.local/share/opencode-bridge/native/data
+Environment=XDG_STATE_HOME=%h/.local/state/opencode-bridge/native
+Environment=XDG_CACHE_HOME=%h/.cache/opencode-bridge/native
+Environment=NODE=/opt/nodejs-v24.21.0/bin/node
+Environment=OPENCODE_CLI=%h/.npm-global/bin/opencode
+LoadCredential=opencode-service-json:%h/.config/opencode/service.json
+ExecStart=%h/.local/lib/opencode-bridge/deploy/user/run-native-server.sh
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=120s
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=default.target
