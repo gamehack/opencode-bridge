@@ -12,7 +12,9 @@ import type { Task } from '../../src/state.ts';
 const directory=realpathSync(process.env.LIVE_WORKSPACE ?? '/nonexistent');
 assert.equal(readFileSync(directory+'/.bridge-live-fixture','utf8').trim(),'disposable-opencode-bridge');
 assert.notEqual(process.getuid?.(),0,'Do not run this fixture as root');
-const client=new OpenCodeClient(process.env.LIVE_URL ?? '',readFileSync(process.env.LIVE_PASSWORD_FILE ?? '/nonexistent','utf8').trim());
+const url=process.env.LIVE_URL ?? '';
+const password=readFileSync(process.env.LIVE_PASSWORD_FILE ?? '/nonexistent','utf8').trim();
+const client=new OpenCodeClient(url,password);
 const adapter=new ExecutionAdapter(client);
 const audit=new Map<string,string>();
 let active:Task|undefined;
@@ -50,7 +52,25 @@ async function waitFor(t:Task, mode:'text'|'permission'|'interrupt') {
 }
 function task(session:string,text:string):Task{const id=randomUUID();return {id,host:'ci-live',worker:randomUUID(),session,message:'msg_'+id.replaceAll('-',''),directory,text,status:'running'};}
 try{
- await adapter.health();pass('version and free model');
+ await client.health();pass('native version');
+ stage='model_readiness';
+ // Model discovery may lag server readiness. Only retry safe GETs before any mutation.
+ let ready=false;
+ for(let attempt=0;attempt<15;attempt++){
+  try{await client.checkDefaultModel(directory);await client.checkDefaultModel();ready=true;break;}catch{await sleep(1000);}
+ }
+ if(!ready){
+  for(const path of ['/api/model/default','/api/model/default?'+new URLSearchParams({'location[directory]':directory}),'/api/model?'+new URLSearchParams({'location[directory]':directory}),'/api/plugin?'+new URLSearchParams({'location[directory]':directory})]){
+   try{
+    const r=await fetch(new URL(path,url),{redirect:'error',signal:AbortSignal.timeout(5000),headers:{authorization:'Basic '+Buffer.from('opencode:'+password).toString('base64'),accept:'application/json'}});
+    const v=await r.json(),d=v?.data??v;
+    const candidates=Array.isArray(d)?d:Array.isArray(d?.models)?d.models:[d];
+    console.log('DIAG '+path.split('?')[0]+' status='+r.status+' shape='+JSON.stringify({topKeys:Object.keys(v??{}),count:candidates.length,free:candidates.some(x=>x?.providerID==='opencode'&&(x?.modelID??x?.id)==='hy4-flash-free'),firstKeys:Object.keys(candidates[0]??{}),firstEnabled:candidates[0]?.enabled===true,firstActive:candidates[0]?.status==='active',costKeys:Object.keys(candidates[0]?.cost??{})}));
+   }catch{console.log('DIAG '+path.split('?')[0]+' unavailable');}
+  }
+  throw new Error('Approved model readiness failed');
+ }
+ pass('approved free model readiness');
  stage='create_session';const session=await adapter.create(directory);pass('session model and location');
  stage='first_prompt';active=task(session,'Reply with exactly QJAI_LIVE_OK. Do not use tools.');await adapter.submit(active);
  const first=await waitFor(active,'text');assert.equal(first.evidence.outcome,'succeeded');assert.match(first.evidence.finalMessage??'',/QJAI_LIVE_OK/);pass('real prompt and correlated completion');
