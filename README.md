@@ -1,6 +1,6 @@
 # OpenCode Bridge
 
-Status: **production canary deployment candidate; live acceptance is in progress**. The owner has authorized direct deployment to the silicon-valley host. The user-level systemd deployment path is maintained in this repository; the legacy root-level installer remains available for a dedicated system account.
+Status: **production canary deployment candidate; live acceptance is in progress**. The owner has authorized direct deployment to the silicon-valley host. Deploy only from an exact GitHub commit SHA pinned at invocation time. The user-level systemd deployment path is maintained in this repository; the legacy root-level installer remains available for a dedicated system account.
 
 Target: OpenCode v2.0.32, Node.js 24, Supabase Agent Coordination. Approved model: `opencode/hy4-flash-free`; the client rejects paid or unknown model tiers and does not fall back to paid models.
 

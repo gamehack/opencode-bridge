@@ -16,10 +16,10 @@ This is the non-root deployment path for the current OpenCode Bridge release. It
 Run as the existing `ubuntu` account, not root:
 
 ```bash
-bash deploy/user/install-user.sh /var/tmp/opencode-bridge-release-7c75a2e.nnaUAchP
+bash /path/to/release/deploy/user/install-user.sh /path/to/release <exact-40-character-commit-sha>
 ```
 
-The installer verifies the exact commit, Node.js 24, OpenCode 2.0.32, existing project URL and free model. It stages code, credentials, environment and user units, runs user-unit verification, and reloads the user manager. It does **not** enable or start services and does not change linger.
+The installer verifies the exact commit supplied as its second argument, Node.js 24, OpenCode 2.0.32, existing project URL and free model. It stages code, credentials, environment and user units, runs user-unit verification, and reloads the user manager. It does **not** enable or start services and does not change linger.
 
 After the native server passes a harmless production prompt, enable linger and start `opencode-native.service`. Then set the Bridge deployment gate to true and start `opencode-bridge.service`. Verify a no-tool Bridge turn before testing the harmless `echo` approval and interrupt path.
 

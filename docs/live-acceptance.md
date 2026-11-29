@@ -4,7 +4,7 @@ The owner has explicitly selected direct production deployment instead of furthe
 
 ## Verified before deployment
 
-- Fixed GitHub release commit: `7c75a2ec6e0e64bf2e92cefe366f61db45839a2f`.
+- Deployment source must be a clean checkout of the exact GitHub commit SHA supplied to the installer; record that SHA in the deployed marker and final report.
 - Production Supabase schema: six `coord.opencode_*` tables, 14 RPCs, RLS enabled; Realtime publication includes only the wake table.
 - PostgreSQL 17 CI passed, including concurrent claim and real logical-WAL publication checks.
 - Existing OpenCode 2.0.32 process exposes `opencode/hy4-flash-free`; the host has a historical successful zero-cost session using this model.

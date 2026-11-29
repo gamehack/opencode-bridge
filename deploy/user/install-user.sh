@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-EXPECTED_COMMIT=7c75a2ec6e0e64bf2e92cefe366f61db45839a2f
 SOURCE="${1:-}"
+EXPECTED_COMMIT="${2:-}"
 NODE=/opt/nodejs-v24.21.0/bin/node
 OPENCODE_CLI="$HOME/.npm-global/bin/opencode"
 SUPABASE_ENV_FILE="${SUPABASE_ENV_FILE:-/etc/kilo-bridge/bridge.env}"
@@ -18,8 +18,8 @@ UNIT_DIR="$HOME/.config/systemd/user"
 RUNTIME="/run/user/$(id -u)"
 
 if [[ $EUID -eq 0 ]]; then echo 'Run as the ubuntu user, never as root'; exit 1; fi
-if [[ -z "$SOURCE" || ! -d "$SOURCE/.git" ]]; then
-  echo 'Usage: bash deploy/user/install-user.sh /var/tmp/opencode-bridge-release-7c75a2e.nnaUAchP'
+if [[ -z "$SOURCE" || ! -d "$SOURCE/.git" || ! "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+  echo 'Usage: bash deploy/user/install-user.sh /absolute/path/to/release <exact-40-character-commit-sha>'
   exit 2
 fi
 [[ -x "$NODE" && "$("$NODE" --version)" == v24.* ]] || { echo 'Node.js 24 not found'; exit 1; }
