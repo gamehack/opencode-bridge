@@ -19,7 +19,7 @@ Run as the existing `ubuntu` account, not root:
 bash /path/to/release/deploy/user/install-user.sh /path/to/release <exact-40-character-commit-sha>
 ```
 
-The installer verifies the exact commit supplied as its second argument, Node.js 24, OpenCode 2.0.32, existing project URL and free model. It stages code, credentials, environment and user units, runs user-unit verification, and reloads the user manager. It does **not** enable or start services and does not change linger.
+The installer verifies the exact commit supplied as its second argument, Node.js 24, OpenCode 2.0.32, existing project URL and free model. It installs project-level permission files in both workspaces: native smoke tests ask for shell, and the Bridge workspace asks for every ordinary action that the audited auto-approval engine supports. This is essential: OpenCode V2 defaults can allow shell without emitting a permission request, in which case the Bridge cannot audit or approve it. It stages code, credentials, environment and user units, runs user-unit verification, and reloads the user manager. It does **not** enable or start services and does not change linger.
 
 After the native server passes a harmless production prompt, enable linger and start `opencode-native.service`. Then set the Bridge deployment gate to true and start `opencode-bridge.service`. Verify a no-tool Bridge turn before testing the harmless `echo` approval and interrupt path.
 

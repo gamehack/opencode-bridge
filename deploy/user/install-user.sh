@@ -26,7 +26,7 @@ fi
 [[ -x "$OPENCODE_CLI" && "$("$OPENCODE_CLI" --version)" == *2.0.32* ]] || { echo 'OpenCode CLI 2.0.32 not found'; exit 1; }
 [[ "$(git -C "$SOURCE" rev-parse HEAD)" == "$EXPECTED_COMMIT" ]] || { echo 'Source commit mismatch'; exit 1; }
 [[ -z "$(git -C "$SOURCE" status --porcelain)" ]] || { echo 'Source worktree is not clean'; exit 1; }
-for f in src/main.ts src/service.ts src/control-store.ts src/client.ts package.json deploy/user/run-native-server.sh deploy/user/opencode-native.service deploy/user/opencode-bridge.service; do
+for f in src/main.ts src/service.ts src/control-store.ts src/client.ts package.json deploy/user/run-native-server.sh deploy/user/opencode-native.service deploy/user/opencode-bridge.service deploy/user/native-workspace.opencode.json deploy/user/bridge-workspace.opencode.json; do
   [[ -f "$SOURCE/$f" ]] || { echo "Missing release file: $f"; exit 1; }
 done
 [[ -r "$SUPABASE_ENV_FILE" && -r "$SERVICE_JSON" && -r "$MODEL_CONFIG" ]] || { echo 'Required existing credential/config source is not readable'; exit 1; }
@@ -60,6 +60,8 @@ install -m 0644 "$SOURCE/package.json" "$APP/package.json"
 install -m 0644 "$SOURCE/deploy/user/opencode-native.service" "$APP/deploy/user/opencode-native.service"
 install -m 0644 "$SOURCE/deploy/user/opencode-bridge.service" "$APP/deploy/user/opencode-bridge.service"
 install -m 0755 "$SOURCE/deploy/user/run-native-server.sh" "$APP/deploy/user/run-native-server.sh"
+install -m 0644 "$SOURCE/deploy/user/native-workspace.opencode.json" "$DATA/native/work/opencode.json"
+install -m 0644 "$SOURCE/deploy/user/bridge-workspace.opencode.json" "$DATA/bridge/work/opencode.json"
 printf '%s\n' "$EXPECTED_COMMIT" > "$APP/DEPLOYED_COMMIT"
 chmod 0644 "$APP/DEPLOYED_COMMIT"
 
