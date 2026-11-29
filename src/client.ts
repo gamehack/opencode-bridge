@@ -48,8 +48,8 @@ export class OpenCodeClient {
   async checkDefaultModel(directory?: string): Promise<Obj> {
     const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
     const model = data(await this.call('/api/model/default' + query));
-    const cost = obj(model.cost);
-    if (model.providerID !== 'opencode' || model.modelID !== 'hy4-flash-free' || model.enabled !== true || model.status !== 'active' || Object.keys(cost).length === 0 || !zeroCost(cost)) throw new Error('Approved free model unavailable');
+    const cost = model.cost;
+    if (model.providerID !== 'opencode' || model.modelID !== 'hy4-flash-free' || model.enabled !== true || model.status !== 'active' || !cost || typeof cost !== 'object' || !zeroCost(cost)) throw new Error('Approved free model unavailable');
     return model;
   }
   async createSession(directory: string): Promise<Obj> {

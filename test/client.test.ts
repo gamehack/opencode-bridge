@@ -38,3 +38,8 @@ test('404 is surfaced, not retried or counted as approval',async()=>{
   const {client,calls}=fixture(); await assert.rejects(client.replyPermission('ses_test','per_test','always'),(e:unknown)=>e instanceof ApiError && e.status===404); assert.equal(calls.length,1);
 });
 test('invalid identifiers cannot inject routes',async()=>{await assert.rejects(async()=>fixture().client.messages('ses_x/../other'),/Invalid identifier/);});
+
+test('accepts V2 zero-cost tier array and rejects unknown or paid tiers',async()=>{
+  await fixture({'/api/model/default':{data:{...free,cost:[{input:0,output:0,cache:{read:0,write:0}}]}}}).client.checkDefaultModel();
+  for(const cost of [[],0,null,[{}],[{input:0,output:0},{input:0,output:1}],[{input:0,output:'0'}]]) await assert.rejects(fixture({'/api/model/default':{...free,cost}}).client.checkDefaultModel(),/unavailable/);
+});
