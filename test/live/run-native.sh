@@ -8,6 +8,8 @@ cleanup(){
  if [[ $rc -ne 0 ]]; then
   echo '=== deterministic provider trace (no prompts or credentials) ==='
   tail -n 40 "$root/mock.log" 2>/dev/null || true
+  echo '=== native server diagnostic (filtered) ==='
+  grep -Ei 'provider|config|error|warn|auth' "$root/server.log" 2>/dev/null | sed -E 's/(Bearer|Basic) [A-Za-z0-9+\/=._-]+/\1 [REDACTED]/g; s/(api[_-]?key|password)[=: ]+[^ ]+/\1=[REDACTED]/Ig' | tail -n 40 || true
  fi
  if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; fi
  if [[ -n "$mock_pid" ]]; then kill "$mock_pid" 2>/dev/null || true; wait "$mock_pid" 2>/dev/null || true; fi
@@ -26,7 +28,6 @@ cat > "$root/work/opencode.json" <<'JSON'
   "providers": {
     "bridge-ci": {
       "name": "OpenCode deterministic CI provider",
-      "activation": "enabled",
       "env": ["BRIDGE_CI_API_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
