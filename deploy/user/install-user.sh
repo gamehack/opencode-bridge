@@ -85,6 +85,8 @@ function envValue(name) {
 const url = new URL(envValue('SUPABASE_URL'));
 if (url.protocol !== 'https:' || url.hostname !== 'xnndeqrduxkdlwcdklbc.supabase.co' || url.pathname !== '/' || url.search || url.hash) throw new Error('Supabase project mismatch');
 const key = envValue('SUPABASE_SERVICE_ROLE_KEY');
+const legacyJwt = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key);
+if (!legacyJwt && !key.startsWith('sb_secret_')) throw new Error('Unsupported Supabase service key format');
 const service = JSON.parse(fs.readFileSync(servicePath, 'utf8'));
 const password = service.password;
 if (typeof password !== 'string' || !password || /[\r\n]/.test(password)) throw new Error('Invalid OpenCode service password');

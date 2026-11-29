@@ -12,7 +12,7 @@ export function readConfig(env:NodeJS.ProcessEnv=process.env,read=(path:string)=
  const autoApprove=flag('BRIDGE_AUTO_APPROVE'),realtimeEnabled=flag('BRIDGE_REALTIME');
  const serviceRoleKey=credential('supabase-key'),nativePassword=credential('opencode-password');
  const legacyJwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(serviceRoleKey),opaqueSecret=serviceRoleKey.startsWith('sb_secret_');
- if(realtimeEnabled&&!legacyJwt&&!opaqueSecret)throw new Error('Realtime requires a legacy JWT or Supabase secret API key');
+ if(!legacyJwt&&!opaqueSecret)throw new Error('Supabase key must be a legacy JWT or sb_secret API key');
  return {host,supabaseUrl,nativeUrl,serviceRoleKey,nativePassword,autoApprove,realtimeEnabled};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
