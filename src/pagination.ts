@@ -16,7 +16,7 @@ export async function collectTurn(read:(cursor?:string,signal?:AbortSignal)=>Pro
  for(let n=0;n<maxPages;n++){
   signal.throwIfAborted();
   const p=page(await read(cursor,signal));
-  if(n===0){if(p.previous)return null;head=fingerprint(p);}
+  if(n===0){head=fingerprint(p);}
   if(!p.rows.length&&p.next)return null;
   let found=false;
   for(const m of p.rows){

@@ -6,10 +6,11 @@ const user={id:'msg_target',type:'user'};
 const rows=(start:number,n:number)=>Array.from({length:n},(_,i)=>({id:'msg_'+(start+i),type:'assistant'}));
 const p=(data:unknown[],next?:string,previous?:string)=>({data,cursor:{next,previous}});
 test('long turn spans 3 pages and rechecks head',async()=>{
- const a=p(rows(0,100),'a'), b=p(rows(100,100),'b','back'), c=p([...rows(200,50),user],'older','back'); const seen:unknown[]=[];
+ const a=p(rows(0,100),'a','head-prev'), b=p(rows(100,100),'b','back'), c=p([...rows(200,50),user],'older','back'); const seen:unknown[]=[];
  const r=await collectTurn(async cursor=>{seen.push(cursor);return cursor==='a'?b:cursor==='b'?c:a;},user.id);
  assert.equal(r?.length,251);assert.deepEqual(seen,[undefined,'a','b',undefined]);
 });
+test('head page may include an opaque previous cursor',async()=>{const r=await collectTurn(async()=>p([user],undefined,'server-always-populated-previous'),user.id);assert.deepEqual(r,[user]);});
 test('cursor cycle, duplicate message, cap and malformed page fail closed',async()=>{
  assert.equal(await collectTurn(async()=>p(rows(0,1),'a'),user.id),null);
  assert.equal(await collectTurn(async c=>c?p(rows(1,1),'a'):p(rows(0,1),'a'),user.id),null);
