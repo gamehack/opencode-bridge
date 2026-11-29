@@ -33,22 +33,23 @@ export interface CommandStore {
 export class Protocol {
  private readonly store:CommandStore;private readonly execution:ExecutionAdapter;private readonly approvals:Approvals;
  constructor(store:CommandStore,execution:ExecutionAdapter,approvals:Approvals){this.store=store;this.execution=execution;this.approvals=approvals;}
- async tick(trigger?: string):Promise<void>{
- const c=await this.store.claimControl();if(!c||!await this.store.beginControl(c))return;
+ // A claimed request keeps the normal cadence until another empty probe.
+ async tick(trigger?: string):Promise<boolean>{
+ const c=await this.store.claimControl();if(!c)return false;if(!await this.store.beginControl(c))return true;
  if(trigger)console.info(JSON.stringify({event:'control_claimed',command_id:c.id,command_type:c.type,trigger}));
  let stage: SessionCreateError['stage'] | 'control_dispatch' | 'session_registration' = 'control_dispatch';
  try {
  switch(c.type){
- case 'health_check':await this.execution.health();await this.store.finishControl(c,'succeeded',{healthy:true});return;
+ case 'health_check':await this.execution.health();await this.store.finishControl(c,'succeeded',{healthy:true});return true;
  case 'create_session':{
    const native=await this.execution.create(c.directory);
    stage='session_registration';
    await this.store.register(c,native);
-   return;
+   return true;
  }
- case 'start_turn':await this.store.enqueue(c);return;
- case 'interrupt_turn':{const t=await this.store.target(c);if(!t){await this.store.finishControl(c,'failed',{reason:'target_not_active'});return;}const accepted=await this.execution.interrupt(t);await this.store.finishControl(c,accepted?'succeeded':'needs_reconciliation',{interrupt_accepted:accepted});return;}
- case 'approval_decision':{const t=await this.store.target(c);if(!t){await this.store.finishControl(c,'failed',{reason:'target_not_active'});return;}const status=await this.approvals.decide(t,c.request,c.decision,'explicit');await this.store.finishControl(c,status==='applied'?'succeeded':status==='blocked'?'failed':'needs_reconciliation',{approval:status});return;}
+ case 'start_turn':await this.store.enqueue(c);return true;
+ case 'interrupt_turn':{const t=await this.store.target(c);if(!t){await this.store.finishControl(c,'failed',{reason:'target_not_active'});return true;}const accepted=await this.execution.interrupt(t);await this.store.finishControl(c,accepted?'succeeded':'needs_reconciliation',{interrupt_accepted:accepted});return true;}
+ case 'approval_decision':{const t=await this.store.target(c);if(!t){await this.store.finishControl(c,'failed',{reason:'target_not_active'});return true;}const status=await this.approvals.decide(t,c.request,c.decision,'explicit');await this.store.finishControl(c,status==='applied'?'succeeded':status==='blocked'?'failed':'needs_reconciliation',{approval:status});return true;}
  }
  } catch (error) {
    if(error instanceof SessionCreateError)stage=error.stage;
@@ -63,5 +64,6 @@ export class Protocol {
    const reason=preflight?'native_preflight_failed':'operation_uncertain';
    await this.store.finishControl(c,preflight?'failed':'needs_reconciliation',{reason,...(c.type==='create_session'?detail:{})});
  }
+ return true;
  }
 }

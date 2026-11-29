@@ -12,10 +12,17 @@ export function readConfig(env:NodeJS.ProcessEnv=process.env,read=(path:string)=
  const s=new URL(supabaseUrl),n=new URL(nativeUrl);
  if(!/^[A-Za-z0-9_-]{1,80}$/.test(host)||s.protocol!=='https:'||s.username||s.password||s.pathname!=='/'||s.search||s.hash||n.protocol!=='http:'||n.hostname!=='127.0.0.1'||!n.port||n.username||n.password||n.pathname!=='/'||n.search||n.hash)throw new Error('Invalid service endpoints');
  const autoApprove=flag('BRIDGE_AUTO_APPROVE'),realtimeEnabled=flag('BRIDGE_REALTIME');
+ const interval=(name:string,fallback:number,min:number,max:number)=>{
+  const raw=env[name];if(raw===undefined||raw==='')return fallback;
+  if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)<min||Number(raw)>max)throw new Error('Invalid '+name);
+  return Number(raw);
+ };
+ const pollMs=interval('BRIDGE_POLL_INTERVAL_MS',15000,1000,15000);
+ const idlePollMs=interval('BRIDGE_IDLE_POLL_INTERVAL_MS',60000,pollMs,60000);
  const serviceRoleKey=credential('supabase-key'),nativePassword=credential('opencode-password');
  const legacyJwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(serviceRoleKey),opaqueSecret=serviceRoleKey.startsWith('sb_secret_');
  if(!legacyJwt&&!opaqueSecret)throw new Error('Supabase key must be a legacy JWT or sb_secret API key');
- return {host,supabaseUrl,nativeUrl,nativePassword,serviceRoleKey,autoApprove,realtimeEnabled};
+ return {host,supabaseUrl,nativeUrl,nativePassword,serviceRoleKey,autoApprove,realtimeEnabled,pollMs,idlePollMs};
 }
 export async function checkLive(config:{nativeUrl:string;nativePassword:string},factory:(url:string,password:string)=>LiveClient=(url,password)=>new OpenCodeClient(url,password)):Promise<void>{
  const client=factory(config.nativeUrl,config.nativePassword);

@@ -30,3 +30,7 @@ The files opencode-native.service, run-native-server.sh and native-workspace.ope
 A systemd user unit cannot use mount-namespace settings such as ProtectSystem, ProtectHome or PrivateTmp without privileges. This path therefore runs as ubuntu and has less OS-level isolation than the dedicated system account in deploy/opencode-bridge.service. It uses NoNewPrivileges=yes, UMask=0077, RestrictAddressFamilies, separate Bridge XDG directories, loopback-only native API and systemd credentials.
 
 No public listener is created. The existing OpenCode server on 49374 and legacy /opt/opencode-bridge directory remain untouched.
+
+## Adaptive scheduler
+
+Default active/error/disconnected polling remains 15s; only a successful empty active-work read and healthy host-scoped Realtime allow 60s idle polling. A command notification wakes immediately; connection loss wakes fast fallback. Native heartbeat frames do not generate SQL work, and native wake hints while idle with healthy Realtime are ignored; active native hints are rate limited (1s default). Unknown event shapes still serve as hints. All authoritative lease, approval and outcome checks remain unchanged. No schema/credential/model change. Idle scans and control-lease checks may be delayed to 60s (turn lease 120s, control lease 180s). Set BRIDGE_IDLE_POLL_INTERVAL_MS=15000 to disable idle slowdown; BRIDGE_POLL_INTERVAL_MS accepts 1000–15000, idle must be >= normal and <=60000. Verify actual deployed source and service before staging an upgrade; do not rerun the installer over an existing installation.
