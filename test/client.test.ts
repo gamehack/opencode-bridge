@@ -12,7 +12,7 @@ function fixture(overrides: Record<string, unknown> = {}, modelRef='opencode/hy4
     const value = responses[path];
     return value === undefined ? new Response(null,{status:404}) : Response.json(value);
   };
-  return {client:new OpenCodeClient('http://127.0.0.1:4097','test-only',mock,modelRef),calls};
+  return {client:new OpenCodeClient('http://127.0.0.1:4097','test-only',mock,modelRef,modelRef!=='opencode/hy4-flash-free'),calls};
 }
 test('rejects non-loopback and URL credentials',()=>{
   for (const url of ['https://127.0.0.1:4097','http://localhost:4097','http://example.com:4097','http://user@127.0.0.1:4097','http://127.0.0.1:4097/path']) assert.throws(()=>new OpenCodeClient(url,'x'));
@@ -48,7 +48,8 @@ test('accepts V2 zero-cost tier array and rejects unknown or paid tiers',async()
   for(const cost of [[],0,null,[{}],[{input:0,output:0},{input:0,output:1}],[{input:0,output:'0'}]]) await assert.rejects(fixture({'/api/model/default':{...free,cost}}).client.checkDefaultModel(),/unavailable/);
 });
 
-test('supports an injected custom provider reference without changing production default',async()=>{
+test('supports an explicit test-only custom provider reference without changing production default',async()=>{
+ assert.throws(()=>new OpenCodeClient('http://127.0.0.1:4097','test-only',fetch,'bridge-ci/hy4-flash-free'),/Non-production/);
  const custom={...free,providerID:'bridge-ci'};
  const {client}=fixture({'/api/provider':{data:[{id:'bridge-ci',activation:'enabled',package:'@opencode/ai/providers/openai-compatible'}]},'/api/model/default':custom},'bridge-ci/hy4-flash-free');
  await client.checkDefaultModel();

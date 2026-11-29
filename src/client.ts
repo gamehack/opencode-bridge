@@ -32,12 +32,14 @@ export class OpenCodeClient {
   readonly modelRef: string;
   private readonly providerID: string;
   private readonly modelID: string;
-  constructor(base: string, password: string, request: Fetch = fetch, modelRef = DEFAULT_MODEL) {
+  private readonly allowTestProvider: boolean;
+  constructor(base: string, password: string, request: Fetch = fetch, modelRef = DEFAULT_MODEL, allowTestProvider = false) {
     this.request = request;
     this.base = new URL(base);
     if (this.base.protocol !== 'http:' || this.base.hostname !== '127.0.0.1' || !this.base.port || this.base.username || this.base.password || this.base.pathname !== '/' || this.base.search || this.base.hash) throw new Error('Only explicit loopback HTTP server allowed');
     if (!password) throw new Error('Server password required');
-    const parts=modelParts(modelRef);this.modelRef=modelRef;this.providerID=parts.provider;this.modelID=parts.model;
+    if(modelRef!==DEFAULT_MODEL&&!allowTestProvider)throw new Error('Non-production model reference disabled');
+    const parts=modelParts(modelRef);this.modelRef=modelRef;this.providerID=parts.provider;this.modelID=parts.model;this.allowTestProvider=allowTestProvider;
     this.auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
   }
   private async call(path: string, method = 'GET', body?: Obj, signal?: AbortSignal): Promise<unknown> {
@@ -61,8 +63,10 @@ export class OpenCodeClient {
     return response.data.map(obj);
   }
   async checkDefaultModel(directory?: string): Promise<Obj> {
-    const providers = await this.providers(directory);
-    if (!providers.some(p => p.id === this.providerID && p.activation !== 'disabled')) throw new Error('Approved provider unavailable');
+    if (!this.allowTestProvider) {
+      const providers = await this.providers(directory);
+      if (!providers.some(p => p.id === this.providerID && p.activation !== 'disabled')) throw new Error('Approved provider unavailable');
+    }
     const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
     const model = data(await this.call('/api/model/default' + query));
     const cost = model.cost;
