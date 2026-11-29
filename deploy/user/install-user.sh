@@ -53,6 +53,7 @@ trap cleanup EXIT
 install -d -m 0700 "$APP" "$APP/src" "$APP/deploy/user" "$CONFIG/credentials" \
   "$DATA/native/work" "$DATA/native/data" "$DATA/bridge/work" "$DATA/bridge-home" \
   "$STATE/native" "$STATE/bridge" "$CACHE/native" "$CACHE/bridge"
+chmod 0700 "$APP" "$CONFIG" "$DATA" "$STATE" "$CACHE"
 
 cp -a "$SOURCE/src/." "$APP/src/"
 install -m 0644 "$SOURCE/package.json" "$APP/package.json"

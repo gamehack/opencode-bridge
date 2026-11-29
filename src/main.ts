@@ -11,7 +11,8 @@ export function readConfig(env:NodeJS.ProcessEnv=process.env,read=(path:string)=
  if(!/^[A-Za-z0-9_-]{1,80}$/.test(host)||s.protocol!=='https:'||s.username||s.password||s.pathname!=='/'||s.search||s.hash||n.protocol!=='http:'||n.hostname!=='127.0.0.1'||!n.port||n.username||n.password||n.pathname!=='/'||n.search||n.hash)throw new Error('Invalid service endpoints');
  const autoApprove=flag('BRIDGE_AUTO_APPROVE'),realtimeEnabled=flag('BRIDGE_REALTIME');
  const serviceRoleKey=credential('supabase-key'),nativePassword=credential('opencode-password');
- if(realtimeEnabled&&!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(serviceRoleKey))throw new Error('Realtime requires a legacy service-role JWT');
+ const legacyJwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(serviceRoleKey),opaqueSecret=serviceRoleKey.startsWith('sb_secret_');
+ if(realtimeEnabled&&!legacyJwt&&!opaqueSecret)throw new Error('Realtime requires a legacy JWT or Supabase secret API key');
  return {host,supabaseUrl,nativeUrl,serviceRoleKey,nativePassword,autoApprove,realtimeEnabled};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

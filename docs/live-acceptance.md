@@ -19,6 +19,6 @@ The owner has explicitly selected direct production deployment instead of furthe
 5. Verify a harmless no-tool task through the actual Supabase queue, then a harmless `echo` tool permission round-trip, durable approval audit, and active `sleep 30` interrupt/cancellation.
 6. Confirm the worker is healthy, no paid model was selected, no public port is exposed, and the original services remain unchanged.
 
-The user-level systemd path runs as `ubuntu`; it cannot use mount-namespace directives such as `ProtectSystem`, `ProtectHome` or `PrivateTmp`. It uses `NoNewPrivileges`, `UMask=0077`, restricted address families, separate XDG paths and systemd credentials. This is a documented reduction in OS-level isolation compared with the root-installed dedicated service account.
+The Supabase REST and Realtime clients support legacy JWT service-role keys and new opaque `sb_secret_*` keys: opaque keys are sent through `apikey` only, and Realtime omits the JWT `access_token` field for them. The user-level systemd path runs as `ubuntu`; it cannot use mount-namespace directives such as `ProtectSystem`, `ProtectHome` or `PrivateTmp`. It uses `NoNewPrivileges`, `UMask=0077`, restricted address families, separate XDG paths and systemd credentials. This is a documented reduction in OS-level isolation compared with the root-installed dedicated service account.
 
 Do not claim production acceptance until all steps above have real evidence. Do not set the deployment gate if the native smoke check fails.

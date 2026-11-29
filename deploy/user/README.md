@@ -8,7 +8,7 @@ This is the non-root deployment path for the current OpenCode Bridge release. It
 - `opencode-bridge.service`: Supabase worker. It does **not** listen on port 4097; it connects to the native server using `OPENCODE_URL`.
 - The native server uses the existing `~/.config/opencode/opencode.json` model selection, which must be `opencode/hy4-flash-free`. Its XDG data/state/cache paths are separate from the existing server on port 49374.
 - Bridge credentials are loaded with systemd `LoadCredential` from mode-0600 files. The installer extracts only the Supabase service-role key and OpenCode service password; it never prints them.
-- Realtime is enabled only when the service-role key is a legacy three-part JWT. Otherwise the worker retains the 15-second polling fallback.
+- Realtime is enabled for a legacy three-part JWT or a new `sb_secret_*` API key. Legacy JWTs are sent as `access_token`; opaque secret keys are sent only as the Realtime `apikey` query parameter. Unknown key formats retain the 15-second polling fallback.
 - `OPENCODE_DEPLOYMENT_VERIFIED=false` is written initially. Set it to `true` only after the native server has passed the production model/API smoke check.
 
 ## Install
