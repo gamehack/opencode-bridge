@@ -28,6 +28,17 @@ jobs:
         with:
           node-version: '24'
       - run: node --test test/*.test.ts
+      - name: Enable logical WAL in disposable PostgreSQL container
+        env:
+          CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec --user postgres "$CI_POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -d postgres -c "ALTER SYSTEM SET wal_level = 'logical'"
+          docker restart "$CI_POSTGRES_CONTAINER"
+          for i in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres; then break; fi
+            sleep 1
+          done
+          test "$(docker exec --user postgres "$CI_POSTGRES_CONTAINER" psql -XAt -d postgres -c 'show wal_level')" = logical
       - run: bash test/db/run.sh
         env:
           PGPASSWORD: ci-disposable-only

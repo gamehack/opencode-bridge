@@ -16,3 +16,4 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 [[ "$(grep -hE '^[0-9a-f-]{36}$' "$tmp"/* | wc -l)" == 1 ]]
 [[ "$(psql -XAt -c "select count(*) from coord.opencode_commands where host='race' and status='claimed'")" == 1 ]]
 echo 'PASS: exactly one concurrent claimant'
+psql -X -v ON_ERROR_STOP=1 -f test/db/replication.sql
