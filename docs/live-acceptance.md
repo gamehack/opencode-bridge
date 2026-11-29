@@ -12,7 +12,7 @@ The owner has explicitly selected direct production deployment instead of furthe
 
 ## Production acceptance sequence
 
-1. Stage the user-level systemd units and the two project-level permission configs from the exact GitHub commit. The native workspace asks for shell; the Bridge workspace asks for the ordinary actions the audited auto-approval engine handles. Do not touch `/opt/opencode-bridge`, the existing OpenCode process on 49374, or the existing three Bridge services.
+1. Stage the user-level systemd units and the two project-level permission configs from the exact GitHub commit. Both workspaces use catch-all `ask` rules; the audited auto-approval engine automatically approves only known ordinary actions bound to the active task, and leaves unknown actions pending. Do not touch `/opt/opencode-bridge`, the existing OpenCode process on 49374, or the existing three Bridge services.
 2. Start the new OpenCode native server on `127.0.0.1:4097`, using the existing approved model config but a separate XDG data/state/cache tree.
 3. Verify `/api/info`, the exact default model and zero-cost tiers, then send one harmless no-tool prompt and verify the completed assistant response.
 4. Only after step 3 succeeds, set `OPENCODE_DEPLOYMENT_VERIFIED=true` and start the Bridge worker. It uses Supabase credentials through systemd `LoadCredential`.
