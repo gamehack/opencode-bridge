@@ -79,7 +79,7 @@ function task(session:string,text:string):Task{const id=randomUUID();return {id,
 try{
  await client.health();pass('native version');
  stage='provider_readiness';
- await client.checkDefaultModel(directory);await client.checkDefaultModel();pass('approved model and provider loaded');
+ await client.checkDefaultModel(directory);pass('approved model and provider loaded');
  stage='create_session';const session=await adapter.create(directory);pass('session model and location');
  stage='first_prompt';active=task(session,'Reply with exactly QJAI_LIVE_OK. Do not use tools.');await adapter.submit(active);
  const first=await waitFor(active,'text');assert.equal(first.evidence.outcome,'succeeded');assert.match(first.evidence.finalMessage??'',/QJAI_LIVE_OK/);pass('native prompt and correlated completion');

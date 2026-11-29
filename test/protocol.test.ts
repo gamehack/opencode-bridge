@@ -7,6 +7,8 @@ import type {ApprovalStore} from '../src/approval.ts';
 import {Protocol,decode} from '../src/protocol.ts';
 import type {Command,CommandStore} from '../src/protocol.ts';
 import {ControlStore} from '../src/control-store.ts';
+import {ApiError,ModelReadinessError,SessionCreateError} from '../src/client.ts';
+import {StoreHttpError} from '../src/store.ts';
 import type {Task} from '../src/state.ts';
 const id='11111111-1111-4111-8111-111111111111',worker='22222222-2222-4222-8222-222222222222',session='33333333-3333-4333-8333-333333333333';
 const task:Task={id,worker,host:'sv',session:'ses_test',message:'msg_'+id.replaceAll('-',''),directory:'/tmp/test',text:'echo test',status:'running'};
@@ -40,5 +42,20 @@ test('health and session registration dispatch',async()=>{const h=protocolFixtur
 test('start turn enqueues only and does not call native prompt directly',async()=>{const f=protocolFixture(command('start_turn',{session,text:'hello'}));await f.protocol.tick();assert.deepEqual(f.results,[{accepted:true}]);assert.equal(f.submits(),0);});
 test('interrupt needs exact active target',async()=>{const f=protocolFixture(command('interrupt_turn',{session,target:id}));f.noTarget();await f.protocol.tick();assert.equal(f.interrupts(),0);assert.deepEqual(f.results,[{status:'failed',result:{reason:'target_not_active'}}]);const g=protocolFixture(command('interrupt_turn',{session,target:id}));await g.protocol.tick();assert.deepEqual(g.results,[{status:'succeeded',result:{interrupt_accepted:true}}]);});
 test('explicit approval and failed control claim',async()=>{const f=protocolFixture(command('approval_decision',{session,target:id,request:'per_test',decision:'once'}));await f.protocol.tick();assert.deepEqual(f.results,[{status:'succeeded',result:{approval:'applied'}}]);const g=protocolFixture(command('create_session',{directory:task.directory}));g.lose();await g.protocol.tick();assert.deepEqual(g.results,[]);});
-test('create session error quarantines control instead of replaying',async()=>{const f=protocolFixture(command('create_session',{directory:task.directory}));let called=0;f.native.createSession=async()=>{called++;throw new Error('timeout');};await f.protocol.tick();await f.protocol.tick();assert.equal(called,1);assert.deepEqual(f.results,[{status:'needs_reconciliation',result:{reason:'operation_uncertain'}}]);});
+test('create session error quarantines control instead of replaying',async()=>{const f=protocolFixture(command('create_session',{directory:task.directory}));let called=0;f.native.createSession=async()=>{called++;throw new Error('timeout');};await f.protocol.tick();await f.protocol.tick();assert.equal(called,1);assert.deepEqual(f.results,[{status:'needs_reconciliation',result:{reason:'operation_uncertain',stage:'control_dispatch'}}]);});
 test('control store RPC binds host worker target and validates acknowledgement',async()=>{const requests:Row[]=[];let response:unknown={...base,type:'health_check',payload:{}};const fetcher:typeof fetch=async(_url,init)=>{requests.push(JSON.parse(String(init?.body)));return Response.json(response);};const s=new ControlStore('https://test.supabase.co','test-key','sv',worker,fetcher);const c=await s.claimControl();assert.ok(c);response=true;await s.beginControl(c);assert.deepEqual(requests,[{p_host:'sv',p_worker:worker},{p_host:'sv',p_worker:worker,p_id:id}]);response={...base,host:'other',type:'health_check',payload:{}};await assert.rejects(s.claimControl(),/scope/);});
+
+test('create preflight failure is distinguished from native mutation and RPC uncertainty',async()=>{
+  const cases=[
+    {error:new SessionCreateError('native_preflight',new ModelReadinessError('provider')),stage:'native_preflight',check:'provider',status:'failed',reason:'native_preflight_failed'},
+    {error:new SessionCreateError('native_model_bind',new ApiError(503,'POST','/api/session/ses_private/model')),stage:'native_model_bind',http_status:503,status:'needs_reconciliation',reason:'operation_uncertain'},
+    {error:new StoreHttpError(409),stage:'session_registration',http_status:409,status:'needs_reconciliation',reason:'operation_uncertain'},
+  ];
+  for(const {error,status,reason,...detail} of cases){
+    const f=protocolFixture(command('create_session',{directory:task.directory}));
+    if(error instanceof StoreHttpError) f.store.register=async()=>{throw error;};
+    else f.native.createSession=async()=>{throw error;};
+    await f.protocol.tick();
+    assert.deepEqual(f.results,[{status,result:{reason,...detail}}]);
+  }
+});

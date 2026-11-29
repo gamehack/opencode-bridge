@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-export type WakeSource=(wake:()=>void,signal:AbortSignal)=>Promise<void>;
+export type WakeSource=(wake:(change?:boolean)=>void,signal:AbortSignal)=>Promise<void>;
 type Socket=Pick<WebSocket,'addEventListener'|'removeEventListener'|'send'|'close'|'readyState'>;
 type Factory=(url:string)=>Socket;
 type Options={joinMs:number;heartbeatMs:number;retryMs:number;maxRetryMs:number};
@@ -33,7 +33,7 @@ export function realtime(url:string,key:string,host:string,factory:Factory=u=>ne
      }
      if(e==='phx_reply'&&t==='phoenix'&&reply===pending){if(p?.status!=='ok'){finish();return;}pending=undefined;return;}
      if(t===topic&&(e==='phx_error'||e==='phx_close'||e==='system'&&p?.status==='error')){finish();return;}
-     if(joined&&t===topic&&e==='postgres_changes'&&p?.data?.schema==='coord'&&p?.data?.table==='opencode_wake'&&p?.data?.record?.host===host)wake();
+     if(joined&&t===topic&&e==='postgres_changes'&&p?.data?.schema==='coord'&&p?.data?.table==='opencode_wake'&&p?.data?.record?.host===host)wake(true);
     };
     socket.addEventListener('open',open);socket.addEventListener('message',message);socket.addEventListener('error',finish);socket.addEventListener('close',finish);
     signal.addEventListener('abort',finish,{once:true});watchdog=setTimeout(finish,options.joinMs);if(signal.aborted)finish();

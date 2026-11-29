@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 export const DEFAULT_MODEL = 'opencode/hy4-flash-free';
 export const TARGET_VERSION = '2.0.32';
 type Obj = Record<string, unknown>;
@@ -23,6 +25,20 @@ export class ApiError extends Error {
   constructor(status: number, method: string, path: string) {
     super(method + ' ' + path.split('?')[0] + ': HTTP ' + status);
     this.status = status; this.method = method; this.path = path.split('?')[0];
+  }
+}
+export class ModelReadinessError extends Error {
+  readonly check: 'provider' | 'free_model';
+  constructor(check: ModelReadinessError['check']) {
+    super(check === 'provider' ? 'Approved provider unavailable' : 'Approved free model unavailable');
+    this.check = check;
+  }
+}
+export class SessionCreateError extends Error {
+  readonly stage: 'native_preflight' | 'native_create' | 'native_location' | 'native_model_bind' | 'native_readback';
+  constructor(stage: SessionCreateError['stage'], cause?: unknown) {
+    super(stage === 'native_location' ? 'Session directory mismatch; do not dispatch' : stage, {cause});
+    this.stage = stage;
   }
 }
 export class OpenCodeClient {
@@ -64,23 +80,41 @@ export class OpenCodeClient {
   }
   async checkDefaultModel(directory?: string): Promise<Obj> {
     if (!this.allowTestProvider) {
-      const providers = await this.providers(directory);
-      if (!providers.some(p => p.id === this.providerID && p.activation !== 'disabled')) throw new Error('Approved provider unavailable');
+      // A cold location can return an empty provider list before OpenCode publishes
+      // provider readiness. Retry only the read, and fail closed on a disabled provider.
+      let provider = (await this.providers(directory)).find(p => p.id === this.providerID);
+      for (const delay of [250, 500, 1000]) {
+        if (provider) break;
+        await sleep(delay);
+        provider = (await this.providers(directory)).find(p => p.id === this.providerID);
+      }
+      if (!provider || provider.activation === 'disabled') throw new ModelReadinessError('provider');
     }
     const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
     const model = data(await this.call('/api/model/default' + query));
     const cost = model.cost;
-    if (model.providerID !== this.providerID || model.modelID !== this.modelID || model.enabled !== true || model.status !== 'active' || !cost || typeof cost !== 'object' || !zeroCost(cost)) throw new Error('Approved free model unavailable');
+    if (model.providerID !== this.providerID || model.modelID !== this.modelID || model.enabled !== true || model.status !== 'active' || !cost || typeof cost !== 'object' || !zeroCost(cost)) throw new ModelReadinessError('free_model');
     return model;
   }
   async createSession(directory: string): Promise<Obj> {
     if (!directory.startsWith('/') || directory.includes('\0')) throw new Error('Absolute directory required');
-    await this.health(); await this.checkDefaultModel(directory);
-    const session = data(await this.call('/api/session?' + new URLSearchParams({'location[directory]':directory}), 'POST', {}));
-    id(String(session.id), 'ses');
-    if (obj(session.location).directory !== directory) throw new Error('Session directory mismatch; do not dispatch');
-    await this.call('/api/session/' + id(String(session.id),'ses') + '/model','POST',{model:{providerID:this.providerID,id:this.modelID}});
-    return this.getSession(String(session.id));
+    let stage: SessionCreateError['stage'] = 'native_preflight';
+    try {
+      await this.health();
+      await this.checkDefaultModel(directory);
+      stage = 'native_create';
+      // The V2 create route reads Location.PublicRef from the request body.
+      const session = data(await this.call('/api/session', 'POST', {location:{directory}}));
+      const sessionID = id(String(session.id), 'ses');
+      stage = 'native_location';
+      if (obj(session.location).directory !== directory) throw new Error('Unexpected native session location');
+      stage = 'native_model_bind';
+      await this.call('/api/session/' + sessionID + '/model','POST',{model:{providerID:this.providerID,id:this.modelID}});
+      stage = 'native_readback';
+      return await this.getSession(sessionID);
+    } catch (error) {
+      throw new SessionCreateError(stage, error);
+    }
   }
   async getSession(sessionID: string): Promise<Obj> {
     return data(await this.call('/api/session/' + id(sessionID,'ses')));

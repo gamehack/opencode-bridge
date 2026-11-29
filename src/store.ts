@@ -2,6 +2,13 @@ import type { Store, Task, Status, Reason } from './state.ts';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const active = ['claimed', 'dispatching', 'running'];
+export class StoreHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, name = '') {
+    super('Store RPC ' + name + ': HTTP ' + status);
+    this.status = status;
+  }
+}
 export class SupabaseStore implements Store {
   private readonly url: URL;
   private readonly key: string;
@@ -19,7 +26,7 @@ export class SupabaseStore implements Store {
     // sending them as Bearer tokens prevents the API gateway from translating them.
     if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(this.key)) headers.authorization = 'Bearer ' + this.key;
     const res = await this.request(new URL('/rest/v1/rpc/opencode_' + name, this.url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000), headers, body: JSON.stringify({ p_host: this.host, p_worker: this.worker, ...args }) });
-    if (!res.ok) throw new Error('Store RPC ' + name + ': HTTP ' + res.status);
+    if (!res.ok) throw new StoreHttpError(res.status, name);
     return res.json();
   }
   protected task(value: unknown): Task {

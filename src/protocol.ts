@@ -1,3 +1,5 @@
+import { ApiError, ModelReadinessError, SessionCreateError } from './client.ts';
+import { StoreHttpError } from './store.ts';
 import { row, ExecutionAdapter } from './execution.ts';
 import { Approvals } from './approval.ts';
 import type { Decision } from './approval.ts';
@@ -31,16 +33,35 @@ export interface CommandStore {
 export class Protocol {
  private readonly store:CommandStore;private readonly execution:ExecutionAdapter;private readonly approvals:Approvals;
  constructor(store:CommandStore,execution:ExecutionAdapter,approvals:Approvals){this.store=store;this.execution=execution;this.approvals=approvals;}
- async tick():Promise<void>{
+ async tick(trigger?: string):Promise<void>{
  const c=await this.store.claimControl();if(!c||!await this.store.beginControl(c))return;
+ if(trigger)console.info(JSON.stringify({event:'control_claimed',command_id:c.id,command_type:c.type,trigger}));
+ let stage: SessionCreateError['stage'] | 'control_dispatch' | 'session_registration' = 'control_dispatch';
  try {
  switch(c.type){
  case 'health_check':await this.execution.health();await this.store.finishControl(c,'succeeded',{healthy:true});return;
- case 'create_session':await this.store.register(c,await this.execution.create(c.directory));return;
+ case 'create_session':{
+   const native=await this.execution.create(c.directory);
+   stage='session_registration';
+   await this.store.register(c,native);
+   return;
+ }
  case 'start_turn':await this.store.enqueue(c);return;
  case 'interrupt_turn':{const t=await this.store.target(c);if(!t){await this.store.finishControl(c,'failed',{reason:'target_not_active'});return;}const accepted=await this.execution.interrupt(t);await this.store.finishControl(c,accepted?'succeeded':'needs_reconciliation',{interrupt_accepted:accepted});return;}
  case 'approval_decision':{const t=await this.store.target(c);if(!t){await this.store.finishControl(c,'failed',{reason:'target_not_active'});return;}const status=await this.approvals.decide(t,c.request,c.decision,'explicit');await this.store.finishControl(c,status==='applied'?'succeeded':status==='blocked'?'failed':'needs_reconciliation',{approval:status});return;}
  }
- } catch {await this.store.finishControl(c,'needs_reconciliation',{reason:'operation_uncertain'});}
+ } catch (error) {
+   if(error instanceof SessionCreateError)stage=error.stage;
+   const cause=error instanceof SessionCreateError ? error.cause : error;
+   const detail={
+     stage,
+     ...(cause instanceof ApiError || cause instanceof StoreHttpError ? {http_status:cause.status} : {}),
+     ...(cause instanceof ModelReadinessError ? {check:cause.check} : {}),
+   };
+   console.error(JSON.stringify({event:'control_command_failed',command_id:c.id,command_type:c.type,...detail}));
+   const preflight=stage==='native_preflight';
+   const reason=preflight?'native_preflight_failed':'operation_uncertain';
+   await this.store.finishControl(c,preflight?'failed':'needs_reconciliation',{reason,...(c.type==='create_session'?detail:{})});
+ }
  }
 }

@@ -16,5 +16,5 @@ export async function service(config:{supabaseUrl:string;serviceRoleKey:string;h
  const protocol=new Protocol(store,execution,approvals);
  const turns=new Worker(store,execution);
  // All native mutations by this process are serialized. Exclusive server ownership is required.
- await run({async tick(){await turns.tick();await protocol.tick();for(const t of await store.active())if(t.status==='running')await approvals.sweep(t);}},eventStream(config.nativeUrl,config.nativePassword),signal,15000,()=>console.error('Bridge tick failed'),config.realtimeEnabled?realtime(config.supabaseUrl,config.serviceRoleKey,config.host):undefined);
+ await run({async tick(trigger){await turns.tick();await protocol.tick(trigger);for(const t of await store.active())if(t.status==='running')await approvals.sweep(t);}},eventStream(config.nativeUrl,config.nativePassword),signal,15000,()=>console.error('Bridge tick failed'),config.realtimeEnabled?realtime(config.supabaseUrl,config.serviceRoleKey,config.host):undefined);
 }

@@ -1,3 +1,4 @@
+import { SessionCreateError } from './client.ts';
 import type { OpenCodeClient } from './client.ts';
 import { collectTurn } from './pagination.ts';
 import { MODEL } from './state.ts';
@@ -56,7 +57,14 @@ export class ExecutionAdapter implements Execution {
   }
   async inspect(t: Task): Promise<Evidence> { return (await this.snapshot(t)).evidence; }
   async health(): Promise<void> { await this.native.health(); await this.native.checkDefaultModel(); }
-  async create(directory: string): Promise<string> { const s=await this.native.createSession(directory); if (!/^ses_[A-Za-z0-9_-]+$/.test(String(s.id)) || row(s.location).directory!==directory || !freeModel(s.model,this.modelRef)) throw new Error('Unverified created session'); return String(s.id); }
+  async create(directory: string): Promise<string> {
+    const s=await this.native.createSession(directory);
+    if (typeof s.id !== 'string' || !/^ses_[A-Za-z0-9_-]+$/.test(s.id) || s.location === null ||
+        typeof s.location !== 'object' || (s.location as Row).directory !== directory || !freeModel(s.model,this.modelRef)) {
+      throw new SessionCreateError('native_readback');
+    }
+    return s.id;
+  }
   async interrupt(t: Task): Promise<boolean> {
     if ((await this.inspect(t)).outcome!=='pending') return false;
     return row(await this.native.interrupt(t.session)).interrupted===true;

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $EUID != 0 ]]
+[[ $EUID != 0 ]]
+if [[ -n ${OPENCODE_TEST_BINARY:-} ]]; then
+  [[ $OPENCODE_TEST_BINARY == /* && -x $OPENCODE_TEST_BINARY ]]
+else
+  [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+fi
 root=$(mktemp -d); chmod 700 "$root"
 server_pid= mock_pid=
 cleanup(){
@@ -17,7 +22,7 @@ cleanup(){
  return "$rc"
 }
 trap cleanup EXIT
-mkdir -p "$root/home" "$root/data" "$root/config" "$root/cache" "$root/work" "$root/npm"
+mkdir -p "$root/home" "$root/data" "$root/config" "$root/cache" "$root/work" "$root/server-work" "$root/npm"
 printf '%s\n' disposable-opencode-bridge > "$root/work/.bridge-live-fixture"
 cat > "$root/work/opencode.json" <<'JSON'
 {
@@ -65,11 +70,13 @@ for i in {1..30}; do
  sleep 1
 done
 [[ $mock_ready == true ]] || { echo 'FAIL: deterministic provider did not start'; exit 1; }
-"${clean[@]}" npm install --prefix "$root/npm" --no-audit --no-fund --save-exact @opencode/cli@2.0.32
-binary="$root/npm/node_modules/.bin/opencode"
+binary=${OPENCODE_TEST_BINARY:-"$root/npm/node_modules/.bin/opencode"}
+if [[ -z ${OPENCODE_TEST_BINARY:-} ]]; then
+  "${clean[@]}" npm install --prefix "$root/npm" --no-audit --no-fund --save-exact @opencode/cli@2.0.32
+fi
 [[ $("${clean[@]}" "$binary" --version) == *2.0.32* ]]
 port=18443
-(cd "$root/work"; exec "${clean[@]}" OPENCODE_PASSWORD="$(cat "$root/password")" "$binary" serve --hostname 127.0.0.1 --port "$port") > "$root/server.log" 2>&1 & server_pid=$!
+(cd "$root/server-work"; exec "${clean[@]}" OPENCODE_PASSWORD="$(cat "$root/password")" "$binary" serve --hostname 127.0.0.1 --port "$port") > "$root/server.log" 2>&1 & server_pid=$!
 ready=false
 for i in {1..60}; do
  if node --input-type=module -e 'import {readFileSync} from "node:fs"; const key=readFileSync(process.argv[1],"utf8").trim();const r=await fetch("http://127.0.0.1:18443/api/info",{headers:{authorization:"Basic "+Buffer.from("opencode:"+key).toString("base64")},signal:AbortSignal.timeout(1500)});if(!r.ok)process.exit(1)' "$root/password" >/dev/null 2>&1; then ready=true; break; fi

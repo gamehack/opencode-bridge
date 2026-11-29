@@ -1,25 +1,30 @@
 import { watch } from './sse.ts';
 import type { OpenStream } from './sse.ts';
 import type { WakeSource } from './realtime.ts';
-import type { Worker } from './state.ts';
+
+export type WakeReason = 'startup' | 'poll' | 'native_event' | 'realtime_connection' | 'realtime_change';
 
 // Polling is authoritative; SSE only accelerates the next tick. One tick at a time.
-export async function run(worker: Pick<Worker,'tick'>, open: OpenStream, signal: AbortSignal, pollMs = 15000, onError: () => void = () => {}, extra?: WakeSource): Promise<void> {
+export async function run(worker: {tick(reason:WakeReason):Promise<void>}, open: OpenStream, signal: AbortSignal, pollMs = 15000, onError: () => void = () => {}, extra?: WakeSource): Promise<void> {
   if (!Number.isFinite(pollMs) || pollMs < 1) throw new Error('Invalid polling interval');
   if (signal.aborted) return;
-  let pending = false, inflight: Promise<void> | undefined;
-  const wake = () => {
+  let pending: WakeReason | undefined, inflight: Promise<void> | undefined;
+  const wake = (reason: WakeReason) => {
     if (signal.aborted) return;
-    if (inflight) { pending = true; return; }
+    if (inflight) { pending ??= reason; return; }
     inflight = (async () => {
-      do { pending = false; try { await worker.tick(); } catch { onError(); } }
-      while (pending && !signal.aborted);
+      let next: WakeReason | undefined = reason;
+      do {
+        pending = undefined;
+        try { await worker.tick(next); } catch { onError(); }
+        next = pending as WakeReason | undefined;
+      } while (next && !signal.aborted);
     })().finally(() => { inflight = undefined; });
   };
   const extraController = new AbortController();
-  const extraWork = extra?.(wake, AbortSignal.any([signal,extraController.signal])).catch(onError);
-  const timer = setInterval(wake, pollMs);
-  wake();
-  try { await watch(open, wake, signal); }
+  const extraWork = extra?.(change => wake(change ? 'realtime_change' : 'realtime_connection'), AbortSignal.any([signal,extraController.signal])).catch(onError);
+  const timer = setInterval(() => wake('poll'), pollMs);
+  wake('startup');
+  try { await watch(open, () => wake('native_event'), signal); }
   finally { extraController.abort(); clearInterval(timer); await extraWork; await inflight; }
 }
