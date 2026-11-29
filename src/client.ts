@@ -31,9 +31,9 @@ export class OpenCodeClient {
     if (!password) throw new Error('Server password required');
     this.auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
   }
-  private async call(path: string, method = 'GET', body?: Obj): Promise<unknown> {
+  private async call(path: string, method = 'GET', body?: Obj, signal?: AbortSignal): Promise<unknown> {
     const response = await this.request(new URL(path, this.base), {
-      method, redirect: 'error', signal: AbortSignal.timeout(15000),
+      method, redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
       headers: { authorization: this.auth, accept: 'application/json', ...(body ? {'content-type':'application/json'} : {}) },
       ...(body ? {body: JSON.stringify(body)} : {})
     });
@@ -77,7 +77,11 @@ export class OpenCodeClient {
     if (model.providerID !== 'opencode' || (model.modelID ?? model.id) !== 'hy4-flash-free') throw new Error('Session model is not explicitly verified');
     return this.call('/api/session/' + id(sessionID,'ses') + '/prompt','POST',{id:messageID,text});
   }
-  messages(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/message?order=desc&limit=100'); }
+  messages(sessionID: string, cursor?: string, signal?: AbortSignal): Promise<unknown> {
+    const query = cursor === undefined ? new URLSearchParams({order:'desc',limit:'100'}) : new URLSearchParams({cursor});
+    if (cursor !== undefined && (!cursor || cursor.length > 8192)) throw new Error('Invalid message cursor');
+    return this.call('/api/session/' + id(sessionID,'ses') + '/message?' + query, 'GET', undefined, signal);
+  }
   inbox(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/inbox'); }
   permissions(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/permission'); }
   interrupt(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/interrupt','POST'); }

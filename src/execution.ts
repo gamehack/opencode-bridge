@@ -1,4 +1,5 @@
 import type { OpenCodeClient } from './client.ts';
+import { collectTurn } from './pagination.ts';
 import { MODEL } from './state.ts';
 import type { Evidence, Execution, Task } from './state.ts';
 export type Row = Record<string, unknown>;
@@ -20,10 +21,9 @@ export class ExecutionAdapter implements Execution {
     const s = await this.native.getSession(t.session);
     const unknown: Snapshot = { evidence: {session:t.session,message:t.message,model:'unknown',outcome:'unknown'},assistants:[] };
     if (s.id !== t.session || row(s.location).directory !== t.directory || !freeModel(s.model)) return unknown;
-    // Use the newest page in explicit descending order, then reverse it.
-    const page = row(await this.native.messages(t.session));
-    if (page.cursor && row(page.cursor).previous) return unknown; // Require the newest page.
-    const all = list(page).reverse();
+    const scan = await collectTurn((cursor, signal) => this.native.messages(t.session,cursor,signal),t.message);
+    if (scan === null) return unknown;
+    const all = scan.reverse();
     const hits = all.filter(m=>m.id===t.message && m.type==='user');
     if (!hits.length) {
       const inbox = list(await this.native.inbox(t.session));

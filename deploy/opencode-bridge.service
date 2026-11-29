@@ -1,0 +1,36 @@
+[Unit]
+Description=OpenCode Bridge (trusted operations worker)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=opencode-bridge
+Group=opencode-bridge
+WorkingDirectory=/opt/opencode-bridge
+EnvironmentFile=/etc/opencode-bridge/bridge.env
+LoadCredential=supabase-key:/etc/opencode-bridge/supabase-key
+LoadCredential=opencode-password:/etc/opencode-bridge/opencode-password
+ExecStartPre=/opt/opencode-bridge/node /opt/opencode-bridge/src/main.ts --check-config
+ExecStart=/opt/opencode-bridge/node /opt/opencode-bridge/src/main.ts
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=240s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
