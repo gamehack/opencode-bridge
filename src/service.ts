@@ -8,7 +8,8 @@ import { Worker } from './state.ts';
 import { run } from './runner.ts';
 import { realtime } from './realtime.ts';
 import { eventStream } from './sse.ts';
-// Explicit integration opt-in. NOT a deployment entrypoint until real DB and native API gates pass.
+// Production worker. main.ts enforces OPENCODE_DEPLOYMENT_VERIFIED before entry.
+// All native mutations are serialized; this worker must own a dedicated OpenCode server.
 export async function service(config:{supabaseUrl:string;serviceRoleKey:string;host:string;nativeUrl:string;nativePassword:string;autoApprove:boolean;realtimeEnabled?:boolean},signal:AbortSignal):Promise<void>{
  const store=new ControlStore(config.supabaseUrl,config.serviceRoleKey,config.host,randomUUID());
  const execution=new ExecutionAdapter(new OpenCodeClient(config.nativeUrl,config.nativePassword));

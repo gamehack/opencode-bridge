@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "\${CREDENTIALS_DIRECTORY:?systemd LoadCredential is required}"
-: "\${NODE:?NODE must point to Node.js 24}"
-: "\${OPENCODE_CLI:?OPENCODE_CLI must point to the installed OpenCode CLI}"
+: "${CREDENTIALS_DIRECTORY:?systemd LoadCredential is required}"
+: "${NODE:?NODE must point to Node.js 24}"
+: "${OPENCODE_CLI:?OPENCODE_CLI must point to the installed OpenCode CLI}"
 credential="$CREDENTIALS_DIRECTORY/opencode-service-json"
 [[ -r "$credential" && -x "$NODE" && -x "$OPENCODE_CLI" ]]
 export OPENCODE_SERVER_PASSWORD="$("$NODE" - "$credential" <<'NODE'

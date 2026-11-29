@@ -3,10 +3,10 @@ set -euo pipefail
 umask 077
 
 EXPECTED_COMMIT=7c75a2ec6e0e64bf2e92cefe366f61db45839a2f
-SOURCE="\${1:-}"
+SOURCE="${1:-}"
 NODE=/opt/nodejs-v24.21.0/bin/node
 OPENCODE_CLI="$HOME/.npm-global/bin/opencode"
-SUPABASE_ENV_FILE="\${SUPABASE_ENV_FILE:-/etc/kilo-bridge/bridge.env}"
+SUPABASE_ENV_FILE="${SUPABASE_ENV_FILE:-/etc/kilo-bridge/bridge.env}"
 SERVICE_JSON="$HOME/.config/opencode/service.json"
 MODEL_CONFIG="$HOME/.config/opencode/opencode.json"
 APP="$HOME/.local/lib/opencode-bridge"

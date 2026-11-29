@@ -1,7 +1,24 @@
-# Live acceptance (not deployment)
+# Production live acceptance
 
-ChatGPT owns the test code, test criteria and interpretation. Kilo is restricted to isolated environment preparation. No existing server or production database may be modified.
+The owner has explicitly selected direct production deployment instead of further isolated-environment testing. ChatGPT owns all code and test interpretation; Claude Bridge is temporarily authorized for operational installation only. Kilo, Codex and the existing three Bridge services remain untouched.
 
-The native workflow installs exactly @opencode/cli@2.0.32 on a disposable hosted runner with clean HOME/XDG and no provider credentials; only the public free model is requested. It uses a random local password, loopback, a restrictive test-only permission policy and synthetic prompts. It fails on any unexpected API shape, tool resource, model, permission or interrupt result. Never rerun an uncertain mutation against the same session. Native tests use an in-memory approval audit fixture; the previous PostgreSQL CI covers persistent approval separately. This is not end-to-end hosted Supabase Realtime or production acceptance. CI failure must be investigated before deployment. Do not enable the systemd deployment gate.
+## Verified before deployment
 
-Local regression: 54/54 tests passed and the new shell script passed bash -n. Native workflow results must be read from GitHub Actions; they are not asserted here. Current local container has no OpenCode or npm network access.
+- Fixed GitHub release commit: `7c75a2ec6e0e64bf2e92cefe366f61db45839a2f`.
+- Production Supabase schema: six `coord.opencode_*` tables, 14 RPCs, RLS enabled; Realtime publication includes only the wake table.
+- PostgreSQL 17 CI passed, including concurrent claim and real logical-WAL publication checks.
+- Existing OpenCode 2.0.32 process exposes `opencode/hy4-flash-free`; the host has a historical successful zero-cost session using this model.
+- The GitHub-hosted native CI reached model discovery and session creation but timed out waiting for the first prompt. Its failure is not treated as proof of a model outage or proof of native API acceptance.
+
+## Production acceptance sequence
+
+1. Stage the user-level systemd units from the exact GitHub commit. Do not touch `/opt/opencode-bridge`, the existing OpenCode process on 49374, or the existing three Bridge services.
+2. Start the new OpenCode native server on `127.0.0.1:4097`, using the existing approved model config but a separate XDG data/state/cache tree.
+3. Verify `/api/info`, the exact default model and zero-cost tiers, then send one harmless no-tool prompt and verify the completed assistant response.
+4. Only after step 3 succeeds, set `OPENCODE_DEPLOYMENT_VERIFIED=true` and start the Bridge worker. It uses Supabase credentials through systemd `LoadCredential`.
+5. Verify a harmless no-tool task through the actual Supabase queue, then a harmless `echo` tool permission round-trip, durable approval audit, and active `sleep 30` interrupt/cancellation.
+6. Confirm the worker is healthy, no paid model was selected, no public port is exposed, and the original services remain unchanged.
+
+The user-level systemd path runs as `ubuntu`; it cannot use mount-namespace directives such as `ProtectSystem`, `ProtectHome` or `PrivateTmp`. It uses `NoNewPrivileges`, `UMask=0077`, restricted address families, separate XDG paths and systemd credentials. This is a documented reduction in OS-level isolation compared with the root-installed dedicated service account.
+
+Do not claim production acceptance until all steps above have real evidence. Do not set the deployment gate if the native smoke check fails.

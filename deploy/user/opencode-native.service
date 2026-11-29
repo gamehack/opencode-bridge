@@ -1,6 +1,5 @@
 [Unit]
 Description=OpenCode native API for OpenCode Bridge
-After=default.target
 StartLimitIntervalSec=60
 StartLimitBurst=3
 
