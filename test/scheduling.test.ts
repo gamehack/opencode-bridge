@@ -52,13 +52,13 @@ test('active and failed ticks never certify idle',async()=>{
  }finally{f.stop.abort();await f.work;}
 });
 test('Realtime change while busy survives coalescing',async()=>{
- const f=fixture();try{
+ const f=fixture();let release:()=>void=()=>{};try{
   await until(()=>f.reasons.length>=1);f.ready(true);await until(()=>f.reasons.includes('realtime_connection'));await delay(3);
-  let release!:()=>void;f.hold(new Promise<void>(r=>{release=r;}));
+  f.hold(new Promise<void>(r=>{release=r;}));
   const n=f.reasons.length;f.change();await until(()=>f.reasons.length>n);
   f.native();f.change();f.change();await delay(5);assert.equal(f.reasons.length,n+1);
   f.hold(undefined);release();await until(()=>f.reasons.length>n+1);assert.equal(f.reasons.at(-1),'realtime_change');
- }finally{f.hold(undefined);f.stop.abort();await f.work;}
+ }finally{f.hold(undefined);release();f.stop.abort();await f.work;}
 });
 test('heartbeat filtering is narrow',()=>{
  assert.equal(isHeartbeat({event:'message',data:'{"payload":{"type":"server.heartbeat"}}'}),true);

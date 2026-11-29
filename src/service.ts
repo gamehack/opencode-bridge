@@ -20,12 +20,12 @@ export async function service(config:{supabaseUrl:string;serviceRoleKey:string;h
  console.info(JSON.stringify({event:'bridge_scheduler',poll_ms:pollMs,idle_poll_ms:idlePollMs}));
  await run({async tick(trigger){
    const mayBeActive=await turns.tick();
-   await protocol.tick(trigger);
+   const controlClaimed=await protocol.tick(trigger);
    // No native dispatch can occur in the control plane; start_turn only enqueues.
    // A queued turn wakes Realtime or is picked up by the next authoritative poll.
-   if(!mayBeActive)return false;
+   if(!mayBeActive)return controlClaimed;
    const active=await store.active();
    for(const t of active)if(t.status==='running')await approvals.sweep(t);
-   return active.length>0;
+   return active.length>0||controlClaimed;
  }},eventStream(config.nativeUrl,config.nativePassword),signal,pollMs,()=>console.error('Bridge tick failed'),config.realtimeEnabled?realtime(config.supabaseUrl,config.serviceRoleKey,config.host):undefined,{idlePollMs});
 }

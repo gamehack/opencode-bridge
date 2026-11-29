@@ -13,12 +13,13 @@ export async function run(worker: {tick(reason:WakeReason):Promise<boolean|void>
  if(!Number.isFinite(pollMs)||pollMs<1||!Number.isFinite(idleMs)||idleMs<pollMs||!Number.isFinite(nativeMinMs)||nativeMinMs<0)throw new Error('Invalid polling interval');
  if(signal.aborted)return;
  let pending:WakeReason|undefined,inflight:Promise<void>|undefined,timer:ReturnType<typeof setTimeout>|undefined;
- let realtimeReady=false,active=true,dbHealthy=false,lastNativeAt=-Infinity,closing=false;
+ let realtimeReady=false,active=true,dbHealthy=false,lastNativeAt=-Infinity,closing=false,lastTickStarted=Date.now();
  const idle=()=>realtimeReady&&dbHealthy&&!active;
  const arm=()=>{
   clearTimeout(timer);timer=undefined;
   if(closing||signal.aborted||inflight)return;
-  timer=setTimeout(()=>wake('poll'),idle()?idleMs:pollMs);
+  const interval=idle()?idleMs:pollMs;
+  timer=setTimeout(()=>wake('poll'),Math.max(1,interval-(Date.now()-lastTickStarted)));
  };
  const wake=(reason:WakeReason)=>{
   if(closing||signal.aborted)return;
@@ -32,7 +33,7 @@ export async function run(worker: {tick(reason:WakeReason):Promise<boolean|void>
   inflight=Promise.resolve().then(async()=>{
    let next:WakeReason|undefined=reason;
    do{
-    pending=undefined;
+    pending=undefined;lastTickStarted=Date.now();
     try{const result=await worker.tick(next);active=result!==false;dbHealthy=true;}
     catch{active=true;dbHealthy=false;onError();}
     next=pending as WakeReason|undefined;
