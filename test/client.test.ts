@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { OpenCodeClient, ApiError } from '../src/client.ts';
+const free = {providerID:'opencode',modelID:'hy4-flash-free',enabled:true,status:'active',cost:{input:0,output:0}};
+function fixture(overrides: Record<string, unknown> = {}) {
+  const calls: {path:string,method:string,body:unknown,auth:unknown}[] = [];
+  const responses: Record<string, unknown> = {'/api/info':{version:'2.0.32'},'/api/model/default':free,'/api/session':{data:{id:'ses_test',location:{directory:'/tmp/test'}}},'/api/session/ses_test':{data:{location:{directory:'/tmp/test'},model:{providerID:'opencode',modelID:'hy4-flash-free'}}},'/api/session/ses_test/prompt':{data:{id:'msg_test'}},...overrides};
+  const mock: typeof fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push({path,method:init?.method ?? 'GET',body:init?.body ? JSON.parse(String(init.body)):null,auth:(init?.headers as Record<string,string>).authorization});
+    const value = responses[path];
+    return value === undefined ? new Response(null,{status:404}) : Response.json(value);
+  };
+  return {client:new OpenCodeClient('http://127.0.0.1:4097','test-only',mock),calls};
+}
+test('rejects non-loopback and URL credentials',()=>{
+  for (const url of ['https://127.0.0.1:4097','http://localhost:4097','http://example.com:4097','http://user@127.0.0.1:4097','http://127.0.0.1:4097/path']) assert.throws(()=>new OpenCodeClient(url,'x'));
+});
+test('checks version and zero-cost model', async()=>{
+  const {client,calls}=fixture(); await client.health(); await client.checkDefaultModel(); assert.equal(calls[0].auth,'Basic '+Buffer.from('opencode:test-only').toString('base64'));
+});
+test('rejects unsupported version',async()=>{await assert.rejects(fixture({'/api/info':{version:'1.0'}}).client.health(),/Unsupported/);});
+test('rejects paid or inactive model',async()=>{
+  for(const model of [{...free,cost:{input:1}}, {...free,enabled:false}, {...free,modelID:'paid'}]) await assert.rejects(fixture({'/api/model/default':model}).client.checkDefaultModel(),/unavailable/);
+});
+test('session directory must match',async()=>{
+  assert.equal((await fixture().client.createSession('/tmp/test')).id,'ses_test');
+  await assert.rejects(fixture().client.createSession('/tmp/other'),/directory mismatch/);
+});
+test('queues prompt exactly once only with verified model',async()=>{
+  const {client,calls}=fixture(); await client.prompt('ses_test','msg_test','hello');
+  assert.deepEqual(calls.filter(c=>c.method==='POST').map(c=>c.body),[{id:'msg_test',text:'hello'}]);
+});
+test('unknown session model blocks dispatch',async()=>{
+  const {client,calls}=fixture({'/api/session/ses_test':{data:{location:{directory:'/tmp/test'}}}}); await assert.rejects(client.prompt('ses_test','msg_test','hello')); assert.equal(calls.filter(c=>c.method==='POST').length,0);
+});
+test('404 is surfaced, not retried or counted as approval',async()=>{
+  const {client,calls}=fixture(); await assert.rejects(client.replyPermission('ses_test','per_test','always'),(e:unknown)=>e instanceof ApiError && e.status===404); assert.equal(calls.length,1);
+});
+test('invalid identifiers cannot inject routes',async()=>{await assert.rejects(async()=>fixture().client.messages('ses_x/../other'),/Invalid identifier/);});
