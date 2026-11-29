@@ -19,7 +19,7 @@ export function realtime(url:string,key:string,host:string,factory:Factory=u=>ne
     let watchdog:ReturnType<typeof setTimeout>|undefined,heartbeat:ReturnType<typeof setInterval>|undefined;
     const finish=()=>{if(closed)return;closed=true;clearTimeout(watchdog);clearInterval(heartbeat);signal.removeEventListener('abort',finish);socket.removeEventListener('open',open);socket.removeEventListener('message',message);socket.removeEventListener('error',finish);socket.removeEventListener('close',finish);try{socket.close();}catch{}resolve();};
     const send=(frame:unknown)=>{try{socket.send(JSON.stringify(frame));}catch{finish();}};
-    const open=()=>{const payload:Record<string,unknown>={config:{broadcast:{ack:false,self:false},presence:{enabled:false},postgres_changes:[{event:'*',schema:'coord',table:'opencode_wake',filter:'host=eq.'+host}],private:false}};if(/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(key))payload.access_token=key;send(['1','1',topic,'phx_join',payload]);};
+    const open=()=>{const payload:Record<string,unknown>={config:{broadcast:{ack:false,self:false},presence:{enabled:false},postgres_changes:[{event:'*',schema:'coord',table:'opencode_wake',filter:'host=eq.'+host}],private:false}};if(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key))payload.access_token=key;send(['1','1',topic,'phx_join',payload]);};
     const message=(event:Event)=>{
      const raw=(event as MessageEvent).data;if(typeof raw!=='string'||raw.length>65536){finish();return;}
      let f:unknown;try{f=JSON.parse(raw);}catch{finish();return;}

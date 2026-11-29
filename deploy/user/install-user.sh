@@ -92,12 +92,12 @@ const model = JSON.parse(fs.readFileSync(modelPath, 'utf8'));
 if (model.model !== 'opencode/hy4-flash-free') throw new Error('Approved free model is not configured');
 fs.writeFileSync(path.join(target, 'supabase-key'), key + '\n', { mode: 0o600, flag: 'wx' });
 fs.writeFileSync(path.join(target, 'opencode-password'), password + '\n', { mode: 0o600, flag: 'wx' });
-process.stdout.write(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key) ? 'legacy-jwt' : 'non-jwt');
+process.stdout.write('credential stored');
 NODE
 REALTIME_KIND="$("$NODE" - "$CONFIG/credentials/supabase-key" <<'NODE'
 const fs = require('node:fs');
 const key = fs.readFileSync(process.argv[2], 'utf8').trim();
-process.stdout.write(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key) ? 'true' : 'false');
+process.stdout.write(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key) || key.startsWith('sb_secret_') ? 'true' : 'false');
 NODE
 )"
 SUPABASE_URL_VALUE='https://xnndeqrduxkdlwcdklbc.supabase.co'
