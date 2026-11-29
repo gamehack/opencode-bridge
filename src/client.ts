@@ -58,7 +58,8 @@ export class OpenCodeClient {
     const session = data(await this.call('/api/session?' + new URLSearchParams({'location[directory]':directory}), 'POST', {}));
     id(String(session.id), 'ses');
     if (obj(session.location).directory !== directory) throw new Error('Session directory mismatch; do not dispatch');
-    return session;
+    await this.call('/api/session/' + id(String(session.id),'ses') + '/model','POST',{model:{providerID:'opencode',id:'hy4-flash-free'}});
+    return this.getSession(String(session.id));
   }
   async getSession(sessionID: string): Promise<Obj> {
     return data(await this.call('/api/session/' + id(sessionID,'ses')));
@@ -76,7 +77,8 @@ export class OpenCodeClient {
     if (model.providerID !== 'opencode' || (model.modelID ?? model.id) !== 'hy4-flash-free') throw new Error('Session model is not explicitly verified');
     return this.call('/api/session/' + id(sessionID,'ses') + '/prompt','POST',{id:messageID,text});
   }
-  messages(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/message'); }
+  messages(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/message?order=desc&limit=100'); }
+  inbox(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/inbox'); }
   permissions(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/permission'); }
   interrupt(sessionID: string): Promise<unknown> { return this.call('/api/session/' + id(sessionID,'ses') + '/interrupt','POST'); }
   // Caller must validate current task ownership and persist approval intent before invoking.

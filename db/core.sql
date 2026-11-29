@@ -19,6 +19,7 @@ create table coord.opencode_commands (
   lease_until timestamptz,
   created_at timestamptz not null default clock_timestamp(),
   updated_at timestamptz not null default clock_timestamp(),
+  final_message text check (length(final_message)<=16000),
   foreign key(session_id,host) references coord.opencode_sessions(id,host),
   check ((status in ('claimed','dispatching','running')) = (lease_until is not null)),
   check (status not in ('claimed','dispatching','running') or worker is not null)
@@ -85,7 +86,7 @@ language sql security invoker set search_path='' as $$
   select exists(select 1 from renewed)
 $$;
 
-create function public.opencode_move(p_host text,p_worker uuid,p_id uuid,p_expected text,p_next text,p_reason text) returns boolean
+create function public.opencode_move(p_host text,p_worker uuid,p_id uuid,p_expected text,p_next text,p_reason text,p_final_message text) returns boolean
 language plpgsql security invoker set search_path='' as $$
 declare moved uuid;
 begin
@@ -94,13 +95,14 @@ begin
     (p_expected='dispatching' and p_next='running' and p_reason is null) or
     (p_expected='running' and p_next in ('succeeded','failed','cancelled') and p_reason='verified_outcome') or
     (p_next='needs_reconciliation' and ((p_expected in ('claimed','dispatching') and p_reason='orphaned_dispatch') or (p_expected='dispatching' and p_reason='dispatch_uncertain') or (p_expected='running' and p_reason in ('invalid_evidence','outcome_unknown')))),false) then raise exception 'Invalid transition'; end if;
-  update coord.opencode_commands set status=p_next,lease_until=case when p_next in ('claimed','dispatching','running') then clock_timestamp()+interval '120 seconds' else null end,updated_at=clock_timestamp()
+  if p_final_message is not null and (p_next<>'succeeded' or length(p_final_message)>16000) then raise exception 'Invalid result'; end if;
+  update coord.opencode_commands set final_message=p_final_message,status=p_next,lease_until=case when p_next in ('claimed','dispatching','running') then clock_timestamp()+interval '120 seconds' else null end,updated_at=clock_timestamp()
   where id=p_id and host=p_host and worker=p_worker and status=p_expected and lease_until>clock_timestamp() returning id into moved;
   if not found then return false; end if;
   insert into coord.opencode_events(command_id,status,reason) values(moved,p_next,p_reason);
   return true;
 end $$;
 
-revoke all on function coord.opencode_task(coord.opencode_commands),public.opencode_claim(text,uuid),public.opencode_active(text,uuid),public.opencode_reap(text,uuid),public.opencode_renew(text,uuid,uuid,text),public.opencode_move(text,uuid,uuid,text,text,text) from public,anon,authenticated;
-grant execute on function coord.opencode_task(coord.opencode_commands),public.opencode_claim(text,uuid),public.opencode_active(text,uuid),public.opencode_reap(text,uuid),public.opencode_renew(text,uuid,uuid,text),public.opencode_move(text,uuid,uuid,text,text,text) to service_role;
+revoke all on function coord.opencode_task(coord.opencode_commands),public.opencode_claim(text,uuid),public.opencode_active(text,uuid),public.opencode_reap(text,uuid),public.opencode_renew(text,uuid,uuid,text),public.opencode_move(text,uuid,uuid,text,text,text,text) from public,anon,authenticated;
+grant execute on function coord.opencode_task(coord.opencode_commands),public.opencode_claim(text,uuid),public.opencode_active(text,uuid),public.opencode_reap(text,uuid),public.opencode_renew(text,uuid,uuid,text),public.opencode_move(text,uuid,uuid,text,text,text,text) to service_role;
 commit;

@@ -1,14 +1,14 @@
 export const MODEL = 'opencode/hy4-flash-free';
 export type Status = 'queued' | 'claimed' | 'dispatching' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'needs_reconciliation';
 export type Task = { id: string; host: string; session: string; message: string; directory: string; text: string; status: Status; worker: string };
-export type Evidence = { session: string; message: string; model: string; outcome: 'pending' | 'succeeded' | 'failed' | 'cancelled' | 'unknown' };
+export type Evidence = { session: string; message: string; model: string; outcome: 'pending' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; finalMessage?: string };
 export type Reason = 'dispatch_uncertain' | 'invalid_evidence' | 'outcome_unknown' | 'orphaned_dispatch' | 'lease_expired' | 'verified_outcome';
 export interface Store {
   claim(): Promise<Task | null>;
   active(): Promise<Task[]>;
   reap(): Promise<number>;
   renew(task: Task): Promise<boolean>;
-  move(task: Task, next: Status, reason?: Reason): Promise<boolean>;
+  move(task: Task, next: Status, reason?: Reason, finalMessage?:string): Promise<boolean>;
 }
 // A release-specific adapter must prove message correlation from authoritative API reads,
 // never from SSE alone. A successful submit means accepted, not completed.
@@ -53,7 +53,7 @@ export class Worker {
     }
     if (evidence.outcome === 'pending') return;
     if (evidence.outcome === 'succeeded' || evidence.outcome === 'failed' || evidence.outcome === 'cancelled') {
-      await this.store.move(task, evidence.outcome, 'verified_outcome'); return;
+      await this.store.move(task, evidence.outcome, 'verified_outcome', evidence.finalMessage); return;
     }
     await this.store.move(task, 'needs_reconciliation', 'outcome_unknown');
   }

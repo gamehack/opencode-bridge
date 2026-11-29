@@ -4,7 +4,7 @@ import { OpenCodeClient, ApiError } from '../src/client.ts';
 const free = {providerID:'opencode',modelID:'hy4-flash-free',enabled:true,status:'active',cost:{input:0,output:0}};
 function fixture(overrides: Record<string, unknown> = {}) {
   const calls: {path:string,method:string,body:unknown,auth:unknown}[] = [];
-  const responses: Record<string, unknown> = {'/api/info':{version:'2.0.32'},'/api/model/default':free,'/api/session':{data:{id:'ses_test',location:{directory:'/tmp/test'}}},'/api/session/ses_test':{data:{location:{directory:'/tmp/test'},model:{providerID:'opencode',modelID:'hy4-flash-free'}}},'/api/session/ses_test/prompt':{data:{id:'msg_test'}},...overrides};
+  const responses: Record<string, unknown> = {'/api/info':{version:'2.0.32'},'/api/model/default':free,'/api/session':{data:{id:'ses_test',location:{directory:'/tmp/test'}}},'/api/session/ses_test/model':{},'/api/session/ses_test':{data:{id:'ses_test',location:{directory:'/tmp/test'},model:{providerID:'opencode',modelID:'hy4-flash-free'}}},'/api/session/ses_test/prompt':{data:{id:'msg_test'}},...overrides};
   const mock: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     calls.push({path,method:init?.method ?? 'GET',body:init?.body ? JSON.parse(String(init.body)):null,auth:(init?.headers as Record<string,string>).authorization});

@@ -13,12 +13,12 @@ export class SupabaseStore implements Store {
     if (this.url.protocol !== 'https:' || this.url.username || this.url.password || this.url.pathname !== '/' || this.url.search || this.url.hash || !key || !/^[a-zA-Z0-9_-]{1,80}$/.test(host) || !uuid.test(worker)) throw new Error('Invalid store configuration');
     this.key = key; this.host = host; this.worker = worker; this.request = request;
   }
-  private async rpc(name: string, args: object = {}): Promise<unknown> {
+  protected async rpc(name: string, args: object = {}): Promise<unknown> {
     const res = await this.request(new URL('/rest/v1/rpc/opencode_' + name, this.url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000), headers: { apikey: this.key, authorization: 'Bearer ' + this.key, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ p_host: this.host, p_worker: this.worker, ...args }) });
     if (!res.ok) throw new Error('Store RPC ' + name + ': HTTP ' + res.status);
     return res.json();
   }
-  private task(value: unknown): Task {
+  protected task(value: unknown): Task {
     const t = value as Task;
     if (!t || !uuid.test(t.id) || t.host !== this.host || t.worker !== this.worker || !/^ses_[A-Za-z0-9_-]+$/.test(t.session) || t.message !== 'msg_' + t.id.replaceAll('-', '') || typeof t.directory !== 'string' || !t.directory.startsWith('/') || typeof t.text !== 'string' || !t.text.trim() || !active.includes(t.status)) throw new Error('Invalid task returned by store');
     return t;
@@ -27,7 +27,8 @@ export class SupabaseStore implements Store {
   async active(): Promise<Task[]> { const rows = await this.rpc('active'); if (!Array.isArray(rows)) throw new Error('Invalid active response'); return rows.map(t => this.task(t)); }
   async reap(): Promise<number> { const n = await this.rpc('reap'); if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new Error('Invalid reap count'); return n; }
   async renew(task: Task): Promise<boolean> { return this.bool(await this.rpc('renew', this.identity(task))); }
-  async move(task: Task, next: Status, reason?: Reason): Promise<boolean> { return this.bool(await this.rpc('move', { ...this.identity(task), p_next: next, p_reason: reason ?? null })); }
-  private identity(task: Task) { this.task(task); return { p_id: task.id, p_expected: task.status }; }
-  private bool(value: unknown): boolean { if (typeof value !== 'boolean') throw new Error('Invalid RPC acknowledgement'); return value; }
+  async move(task: Task, next: Status, reason?: Reason, finalMessage?:string): Promise<boolean> { return this.bool(await this.rpc('move', { ...this.identity(task), p_next: next, p_reason: reason ?? null, p_final_message: finalMessage ?? null })); }
+  protected scope(host:string,worker:string):void {if(host!==this.host||worker!==this.worker)throw new Error('Invalid worker scope');}
+  protected identity(task: Task) { this.task(task); return { p_id: task.id, p_expected: task.status }; }
+  protected bool(value: unknown): boolean { if (typeof value !== 'boolean') throw new Error('Invalid RPC acknowledgement'); return value; }
 }
