@@ -11,6 +11,11 @@ function id(value: string, prefix: string): string {
   if (!new RegExp('^' + prefix + '_[A-Za-z0-9_-]+$').test(value)) throw new Error('Invalid identifier');
   return value;
 }
+function modelParts(value: string): {provider: string; model: string} {
+  const parts=value.split('/');
+  if(parts.length!==2||! /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(parts[0])||! /^[a-z0-9][a-z0-9._-]{0,119}$/i.test(parts[1])) throw new Error('Invalid model reference');
+  return {provider:parts[0],model:parts[1]};
+}
 export class ApiError extends Error {
   readonly status: number;
   readonly method: string;
@@ -24,11 +29,15 @@ export class OpenCodeClient {
   private readonly base: URL;
   private readonly auth: string;
   private readonly request: Fetch;
-  constructor(base: string, password: string, request: Fetch = fetch) {
+  readonly modelRef: string;
+  private readonly providerID: string;
+  private readonly modelID: string;
+  constructor(base: string, password: string, request: Fetch = fetch, modelRef = DEFAULT_MODEL) {
     this.request = request;
     this.base = new URL(base);
     if (this.base.protocol !== 'http:' || this.base.hostname !== '127.0.0.1' || !this.base.port || this.base.username || this.base.password || this.base.pathname !== '/' || this.base.search || this.base.hash) throw new Error('Only explicit loopback HTTP server allowed');
     if (!password) throw new Error('Server password required');
+    const parts=modelParts(modelRef);this.modelRef=modelRef;this.providerID=parts.provider;this.modelID=parts.model;
     this.auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
   }
   private async call(path: string, method = 'GET', body?: Obj, signal?: AbortSignal): Promise<unknown> {
@@ -53,11 +62,11 @@ export class OpenCodeClient {
   }
   async checkDefaultModel(directory?: string): Promise<Obj> {
     const providers = await this.providers(directory);
-    if (!providers.some(p => p.id === 'opencode' && p.activation !== 'disabled')) throw new Error('Approved provider unavailable');
+    if (!providers.some(p => p.id === this.providerID && p.activation !== 'disabled')) throw new Error('Approved provider unavailable');
     const query = directory ? '?' + new URLSearchParams({'location[directory]': directory}) : '';
     const model = data(await this.call('/api/model/default' + query));
     const cost = model.cost;
-    if (model.providerID !== 'opencode' || model.modelID !== 'hy4-flash-free' || model.enabled !== true || model.status !== 'active' || !cost || typeof cost !== 'object' || !zeroCost(cost)) throw new Error('Approved free model unavailable');
+    if (model.providerID !== this.providerID || model.modelID !== this.modelID || model.enabled !== true || model.status !== 'active' || !cost || typeof cost !== 'object' || !zeroCost(cost)) throw new Error('Approved free model unavailable');
     return model;
   }
   async createSession(directory: string): Promise<Obj> {
@@ -66,7 +75,7 @@ export class OpenCodeClient {
     const session = data(await this.call('/api/session?' + new URLSearchParams({'location[directory]':directory}), 'POST', {}));
     id(String(session.id), 'ses');
     if (obj(session.location).directory !== directory) throw new Error('Session directory mismatch; do not dispatch');
-    await this.call('/api/session/' + id(String(session.id),'ses') + '/model','POST',{model:{providerID:'opencode',id:'hy4-flash-free'}});
+    await this.call('/api/session/' + id(String(session.id),'ses') + '/model','POST',{model:{providerID:this.providerID,id:this.modelID}});
     return this.getSession(String(session.id));
   }
   async getSession(sessionID: string): Promise<Obj> {
@@ -81,7 +90,7 @@ export class OpenCodeClient {
     if (typeof location.directory !== 'string') throw new Error('Unverified session directory');
     await this.checkDefaultModel(location.directory);
     const model = obj(session.model);
-    if (model.providerID !== 'opencode' || (model.modelID ?? model.id) !== 'hy4-flash-free') throw new Error('Session model is not explicitly verified');
+    if (model.providerID !== this.providerID || (model.modelID ?? model.id) !== this.modelID) throw new Error('Session model is not explicitly verified');
     return this.call('/api/session/' + id(sessionID,'ses') + '/prompt','POST',{id:messageID,text});
   }
   messages(sessionID: string, cursor?: string, signal?: AbortSignal): Promise<unknown> {

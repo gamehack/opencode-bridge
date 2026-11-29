@@ -21,13 +21,13 @@ cat > "$root/work/opencode.json" <<'JSON'
 {
   "$schema": "https://opencode.ai/config.json",
   "update": "disable",
-  "model": "opencode/hy4-flash-free",
-  "small_model": "opencode/hy4-flash-free",
+  "model": "bridge-ci/hy4-flash-free",
+  "small_model": "bridge-ci/hy4-flash-free",
   "providers": {
-    "opencode": {
+    "bridge-ci": {
       "name": "OpenCode deterministic CI provider",
       "activation": "enabled",
-      "env": ["OPENCODE_API_KEY"],
+      "env": ["BRIDGE_CI_API_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "baseURL": "http://127.0.0.1:18444/v1",
@@ -55,7 +55,7 @@ cat > "$root/work/opencode.json" <<'JSON'
 JSON
 umask 077
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" > "$root/password"
-clean=(env -i "PATH=$PATH" "HOME=$root/home" "XDG_DATA_HOME=$root/data" "XDG_CONFIG_HOME=$root/config" "XDG_CACHE_HOME=$root/cache" "OPENCODE_API_KEY=test-stub-key")
+clean=(env -i "PATH=$PATH" "HOME=$root/home" "XDG_DATA_HOME=$root/data" "XDG_CONFIG_HOME=$root/config" "XDG_CACHE_HOME=$root/cache" "BRIDGE_CI_API_KEY=test-stub-key")
 MOCK_PROVIDER_API_KEY=test-stub-key MOCK_PROVIDER_PORT=18444 node test/live/mock-provider.mjs > "$root/mock.log" 2>&1 & mock_pid=$!
 mock_ready=false
 for i in {1..30}; do
@@ -76,4 +76,4 @@ for i in {1..60}; do
  sleep 1
 done
 [[ $ready == true ]] || { echo 'FAIL: isolated native server not ready'; tail -n 30 "$root/server.log"; exit 1; }
-LIVE_PROVIDER_MODE=stub LIVE_WORKSPACE="$root/work" LIVE_URL="http://127.0.0.1:$port" LIVE_PASSWORD_FILE="$root/password" node test/live/native.ts
+LIVE_PROVIDER_MODE=stub LIVE_MODEL_REF=bridge-ci/hy4-flash-free LIVE_WORKSPACE="$root/work" LIVE_URL="http://127.0.0.1:$port" LIVE_PASSWORD_FILE="$root/password" node test/live/native.ts

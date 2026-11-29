@@ -1,8 +1,10 @@
 # OpenCode Bridge live acceptance
 
-The GitHub-hosted native workflow starts a disposable OpenCode 2.0.32 server and a deterministic OpenAI-compatible provider bound to loopback. It verifies the actual V2 HTTP/session/message/permission/interrupt contract without external provider credentials or billable inference. The provider deliberately uses the same model identity (opencode/hy4-flash-free) and zero-cost metadata so the Bridge strict model guard remains active. This is a protocol/adapter integration test, not proof that an OpenCode Console account is authenticated or that the real Hy4 endpoint is reachable.
+The GitHub-hosted native workflow starts a disposable OpenCode 2.0.32 server and a deterministic OpenAI-compatible provider bound to loopback. It verifies the actual V2 HTTP/session/message/permission/interrupt contract without external provider credentials or billable inference.
 
-The real Hy4 model requires the opencode provider to be authenticated in the server own data directory. A visible default model alone is insufficient. Before production dispatch, the Bridge must verify both:
+The CI-only model reference is bridge-ci/hy4-flash-free. Its custom provider is local and deterministic; it does not impersonate the built-in opencode provider. The client and execution adapter accept an injected model reference for this test only. Production defaults remain exactly opencode/hy4-flash-free and reject any other provider/model.
+
+The real Hy4 model requires the opencode provider to be authenticated in the server own data directory. A visible default model alone is insufficient. Before production dispatch, the Bridge verifies both:
 - /api/provider contains the active opencode provider;
 - /api/model/default is exactly opencode/hy4-flash-free, active, enabled and zero-cost.
 

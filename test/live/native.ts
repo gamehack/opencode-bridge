@@ -13,8 +13,9 @@ assert.equal(readFileSync(directory+'/.bridge-live-fixture','utf8').trim(),'disp
 assert.notEqual(process.getuid?.(),0,'Do not run this fixture as root');
 const url=process.env.LIVE_URL ?? '';
 const password=readFileSync(process.env.LIVE_PASSWORD_FILE ?? '/nonexistent','utf8').trim();
-const client=new OpenCodeClient(url,password);
-const adapter=new ExecutionAdapter(client);
+const modelRef=process.env.LIVE_MODEL_REF ?? 'opencode/hy4-flash-free';
+const client=new OpenCodeClient(url,password,fetch,modelRef);
+const adapter=new ExecutionAdapter(client,modelRef);
 const audit=new Map<string,string>();
 let active:Task|undefined;
 const store:ApprovalStore={
